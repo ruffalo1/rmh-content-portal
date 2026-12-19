@@ -1,0 +1,942 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RMH Content Board — December</title>
+<style>
+:root{
+  --paper:#FFFFED;
+  --card:#FFFFFF;
+  --ink:#212634;
+  --ink-soft:#616775;
+  --line:#C0C3C3;
+  --blue:#212634;
+  --blue-soft:#EAEADB;
+  --amber:#DE9B35;
+  --amber-soft:#F9EFDC;
+  --green:#3E8E5F;
+  --green-soft:#E2F0E7;
+  --red:#C05640;
+  --red-soft:#F6E4DF;
+  --radius:10px;
+  --serif:Georgia,'Times New Roman',serif;
+  --sans:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  font-family:var(--sans);
+  background:var(--paper);
+  color:var(--ink);
+  font-size:14px;
+  line-height:1.45;
+}
+button{font:inherit;cursor:pointer}
+input,select,textarea{font:inherit;color:var(--ink)}
+
+/* ---------- header ---------- */
+header{
+  display:flex;align-items:center;gap:18px;flex-wrap:wrap;
+  padding:14px 22px 12px;
+  border-bottom:1px solid var(--line);
+  background:var(--card);
+  position:sticky;top:0;z-index:40;
+}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand h1{font-family:var(--serif);font-weight:600;font-size:21px;letter-spacing:.2px}
+.brand .month{color:var(--ink-soft);font-size:13px}
+.viewswitch{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--paper)}
+.viewswitch button{border:0;background:transparent;padding:6px 14px;color:var(--ink-soft)}
+.viewswitch button.on{background:var(--ink);color:#FFFFED}
+.viewswitch button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+.spacer{flex:1}
+.hbtn{
+  border:1px solid var(--line);background:var(--card);border-radius:8px;
+  padding:6px 13px;color:var(--ink);
+}
+.hbtn:hover{border-color:var(--ink)}
+.hbtn.primary{background:var(--ink);border-color:var(--ink);color:#FFFFED}
+.hbtn.primary:hover{background:#333A4D}
+.hbtn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+
+/* ---------- kpis ---------- */
+.kpis{
+  display:flex;flex-wrap:wrap;
+  background:var(--card);border-bottom:1px solid var(--line);
+}
+.kpi{
+  flex:1 1 120px;min-width:120px;
+  padding:12px 22px 10px;
+  border-right:1px solid var(--line);
+}
+.kpi:last-child{border-right:0}
+.kpi .n{font-family:var(--serif);font-size:26px;line-height:1.1}
+.kpi .l{color:var(--ink-soft);font-size:12px;margin-top:2px}
+.kpi.warn .n{color:var(--amber)}
+
+/* ---------- board ---------- */
+.board-wrap{padding:18px 22px 30px;overflow-x:auto}
+.board{
+  display:grid;grid-template-columns:repeat(8,minmax(188px,1fr));
+  gap:12px;min-width:1560px;
+}
+.col{
+  background:transparent;border:1px solid var(--line);border-radius:var(--radius);
+  background:rgba(255,255,255,.55);
+  display:flex;flex-direction:column;min-height:200px;
+  transition:border-color .15s, background .15s;
+}
+.col.over{border-color:var(--ink);background:var(--blue-soft)}
+.col-head{
+  display:flex;align-items:center;gap:8px;
+  padding:9px 12px;border-bottom:1px solid var(--line);
+}
+.col-head .dot{width:8px;height:8px;border-radius:50%;background:var(--ink-soft)}
+.col-head h2{font-size:12.5px;font-weight:600}
+.col-head .cnt{margin-left:auto;color:var(--ink-soft);font-size:12px}
+.col-body{padding:8px;display:flex;flex-direction:column;gap:8px;flex:1}
+
+.card{
+  background:var(--card);border:1px solid var(--line);border-radius:8px;
+  padding:9px 10px 8px;cursor:grab;text-align:left;width:100%;
+  transition:border-color .12s, transform .12s;
+}
+.card:hover{border-color:var(--ink)}
+.card.dragging{opacity:.45;cursor:grabbing}
+.card:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.card .top{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.chip{
+  font-size:10.5px;font-weight:600;color:var(--ink);
+  background:var(--blue-soft);border-radius:4px;padding:1px 5px;letter-spacing:.3px;
+}
+.ticon{margin-left:auto;color:var(--ink-soft);font-size:11px}
+.card .t{font-size:13px;font-weight:600;line-height:1.3;margin-bottom:5px;word-break:break-word}
+.meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.badge{font-size:10.5px;border-radius:4px;padding:1px 6px;font-weight:600}
+.b-pending{background:var(--amber-soft);color:#9A6A1B}
+.b-approved{background:var(--green-soft);color:var(--green)}
+.b-rejected,.b-changes{background:var(--red-soft);color:var(--red)}
+.ptag{font-size:10.5px;color:var(--ink-soft)}
+.due{font-size:10.5px;color:var(--red);font-weight:600}
+.typeico{font-size:10.5px;color:var(--ink-soft)}
+
+/* ---------- calendar ---------- */
+.cal-wrap{padding:20px 26px 40px;max-width:1080px}
+.cal-head{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+.cal-head h2{font-family:var(--serif);font-size:20px;font-weight:600}
+.cal-head span{color:var(--ink-soft);font-size:13px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);border-left:1px solid var(--line);border-top:1px solid var(--line)}
+.cal-dow{background:var(--card);padding:7px 10px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);font-size:11.5px;color:var(--ink-soft);font-weight:600}
+.cal-cell{
+  min-height:86px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);
+  padding:6px 7px;background:var(--card);cursor:pointer;position:relative;
+}
+.cal-cell:hover{background:#FBFCFB}
+.cal-cell.empty{background:transparent;cursor:default}
+.cal-cell.today .d{background:var(--ink);color:#FFFFED;border-radius:50%;width:21px;height:21px;display:inline-flex;align-items:center;justify-content:center}
+.cal-cell .d{font-size:11.5px;color:var(--ink-soft)}
+.ev{display:block;margin-top:4px;font-size:10.5px;border-radius:4px;padding:2px 5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;width:100%;text-align:left;border:0}
+.ev.due{background:var(--amber-soft);color:#8A5F17}
+.ev.live{background:var(--green-soft);color:var(--green)}
+.ev.sched{background:var(--blue-soft);color:var(--ink)}
+
+/* ---------- client view ---------- */
+.client{max-width:860px;margin:0 auto;padding:34px 26px 60px}
+.client .hello{font-family:var(--serif);font-size:30px;font-weight:600;margin-bottom:4px}
+.client .sub{color:var(--ink-soft);margin-bottom:26px}
+.prog{margin-bottom:34px}
+.prog .bar{height:12px;background:var(--blue-soft);border-radius:6px;overflow:hidden}
+.prog .fill{height:100%;background:var(--green);border-radius:6px;transition:width .4s}
+.prog .cap{display:flex;justify-content:space-between;font-size:12.5px;color:var(--ink-soft);margin-top:6px}
+.csec{margin-bottom:34px}
+.csec h3{font-family:var(--serif);font-size:19px;font-weight:600;margin-bottom:12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.crow{
+  display:flex;gap:14px;align-items:flex-start;
+  padding:12px 14px;background:var(--card);border:1px solid var(--line);border-radius:8px;
+  margin-bottom:8px;
+}
+.crow .st{font-size:11px;color:var(--ink-soft);min-width:86px;padding-top:2px}
+.crow .tt{font-weight:600;font-size:14px}
+.crow .dd{font-size:12.5px;color:var(--ink-soft);margin-top:1px;word-break:break-word}
+.crow .act{margin-left:auto;display:flex;gap:8px;flex-shrink:0}
+.abtn{border-radius:7px;padding:5px 12px;font-size:12.5px;border:1px solid var(--line);background:var(--card)}
+.abtn.ok{background:var(--green);border-color:var(--green);color:#fff}
+.abtn.rej{background:var(--red);border-color:var(--red);color:#fff;margin-left:6px}
+.abtn.ok:hover{background:#357D53}
+.abtn.rej:hover{background:#A84733}
+.abtn.no:hover{border-color:var(--red);color:var(--red)}
+.abtn:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.donechip{background:var(--green-soft);color:var(--green);font-size:11px;border-radius:4px;padding:2px 8px;font-weight:600;flex-shrink:0}
+
+/* ---------- drawer / modal ---------- */
+.veil{
+  position:fixed;inset:0;background:rgba(34,48,60,.42);z-index:60;
+  display:none;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;
+}
+.veil.open{display:flex}
+.panel{
+  background:var(--card);border-radius:12px;width:100%;max-width:520px;
+  padding:22px 24px;box-shadow:0 18px 50px rgba(34,48,60,.25);
+}
+.panel h3{font-family:var(--serif);font-size:18px;margin-bottom:14px}
+.frow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.frow.one{grid-template-columns:1fr}
+.field label{display:block;font-size:11.5px;color:var(--ink-soft);margin-bottom:3px}
+.field input,.field select,.field textarea{
+  width:100%;border:1px solid var(--line);border-radius:7px;padding:7px 9px;background:var(--paper);
+}
+.field textarea{resize:vertical;min-height:56px}
+.field input:focus,.field select:focus,.field textarea:focus{outline:2px solid var(--ink);outline-offset:0;border-color:var(--ink)}
+.pact{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;align-items:center}
+.pact .ghost{margin-right:auto;color:var(--red);background:none;border:none;font-size:12.5px;text-decoration:underline}
+.toast{
+  position:fixed;bottom:22px;left:50%;transform:translateX(-50%);
+  background:var(--ink);color:#fff;padding:9px 18px;border-radius:8px;font-size:13px;
+  opacity:0;pointer-events:none;transition:opacity .25s;z-index:80;
+}
+.toast.show{opacity:1}
+.hint{padding:10px 22px;color:var(--ink-soft);font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <h1>RMH Content Board</h1>
+    <span class="month" id="hdrMonth">December 2026 · Remodel My Home</span>
+  </div>
+  <nav class="viewswitch" aria-label="View">
+    <button id="v-board" class="on" onclick="setView('board')">Board</button>
+    <button id="v-cal" onclick="setView('cal')">Calendar</button>
+    <button id="v-client" onclick="setView('client')">Client view</button>
+  </nav>
+  <div class="spacer"></div>
+  <button class="hbtn" onclick="exportJSON()" title="Download a backup of all data">Backup</button>
+  <button class="hbtn" onclick="resetData()">Reset</button>
+  <button class="hbtn primary" onclick="openNew()">+ New content</button>
+</header>
+
+<div class="kpis" id="kpis"></div>
+<div class="hint" id="hintbar">Tip: drag cards between stages, or click a card to edit details. Everything saves automatically in this browser.</div>
+
+<main id="main"></main>
+
+<!-- item drawer -->
+<div class="veil" id="veil-item" role="dialog" aria-modal="true" aria-label="Edit content">
+  <div class="panel">
+    <h3 id="itemTitle">Edit content</h3>
+    <div class="frow one"><div class="field"><label>Title / hook</label><input id="f-title"></div></div>
+    <div class="frow">
+      <div class="field"><label>Stage</label><select id="f-stage"></select></div>
+      <div class="field"><label>Client approval</label><select id="f-appr">
+        <option>Pending</option><option>Approved</option><option>Changes Requested</option><option>Rejected</option>
+      </select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label>Type</label><select id="f-type">
+        <option>Reel</option><option>Static Post</option><option>Carousel</option><option>Story</option><option>Long-form Video</option><option>Ad</option>
+      </select></div>
+      <div class="field"><label>Platform</label><select id="f-plat">
+        <option>Insta/Fb</option><option>Instagram</option><option>Facebook</option><option>TikTok</option><option>YouTube</option><option>LinkedIn</option><option>X / Twitter</option>
+      </select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label>Priority</label><select id="f-prio">
+        <option></option><option>High</option><option>Medium</option><option>Low</option>
+      </select></div>
+      <div class="field"><label>Due date</label><input type="date" id="f-due"></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label>Date posted (real date)</label><input type="date" id="f-posted"></div>
+      <div class="field"><label>Live URL / file</label><input id="f-live" placeholder="link or file name"></div>
+    </div>
+    <div class="frow one"><div class="field"><label>Reference link</label><input id="f-ref"></div></div>
+    <div class="frow one"><div class="field"><label>Notes / brief</label><textarea id="f-notes"></textarea></div></div>
+    <div class="frow one"><div class="field"><label>Client feedback</label><textarea id="f-fb" style="min-height:40px"></textarea></div></div>
+    <div class="pact">
+      <button class="ghost" onclick="deleteItem()">Delete</button>
+      <button class="hbtn" onclick="closeDrawers()">Cancel</button>
+      <button class="hbtn primary" onclick="saveItem()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- new content modal -->
+<div class="veil" id="veil-new" role="dialog" aria-modal="true" aria-label="New content">
+  <div class="panel">
+    <h3>New content</h3>
+    <div class="frow one"><div class="field"><label>Title / hook</label><input id="n-title" placeholder="e.g. Kitchen reveal before / after"></div></div>
+    <div class="frow">
+      <div class="field"><label>Type</label><select id="n-type">
+        <option>Reel</option><option>Static Post</option><option>Carousel</option><option>Story</option><option>Long-form Video</option><option>Ad</option>
+      </select></div>
+      <div class="field"><label>Platform</label><select id="n-plat">
+        <option>Insta/Fb</option><option>Instagram</option><option>Facebook</option><option>TikTok</option><option>YouTube</option><option>LinkedIn</option>
+      </select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label>Priority</label><select id="n-prio">
+        <option>Medium</option><option>High</option><option>Low</option>
+      </select></div>
+      <div class="field"><label>Start at stage</label><select id="n-stage"></select></div>
+    </div>
+    <div class="frow">
+      <div class="field"><label>Due date</label><input type="date" id="n-due"></div>
+      <div class="field"><label>Reference link</label><input id="n-ref" placeholder="pinterest / insta link"></div>
+    </div>
+    <div class="frow one"><div class="field"><label>Notes / brief</label><textarea id="n-notes"></textarea></div></div>
+    <div class="pact">
+      <button class="hbtn" onclick="closeDrawers()">Cancel</button>
+      <button class="hbtn primary" onclick="createItem()">Add to board</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ---------- seed data (extracted from RMH Dec.xlsx) ---------- */
+const SEED = [
+{
+"id": "D-01",
+"title": "Renovation planning checklist",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "Low",
+"stage": "Review",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.pinterest.com/pin/979744093962314898/",
+"notes": "if possible try make it acc to the reference ",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-02",
+"title": "BATHROOM SHOWCASE",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Live",
+"approval": "Approved",
+"due": null,
+"ref": "https://www.instagram.com/reels/DgRcwngRgLV/",
+"notes": "",
+"live": "RMH D-2.mp4",
+"posted": true,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-03",
+"title": "Custom Home",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Completed",
+"approval": "Approved",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-04 (Nov)",
+"title": "PROJECT BEFORE AFTER",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Review",
+"approval": "Rejected",
+"due": null,
+"ref": "https://www.instagram.com/p/DfqUVaKmegs/?bqrl=MW1uc2U3MWZnM2NvMA%3D%3D",
+"notes": "Nov 23 - 21_05",
+"live": "RMH D-4",
+"posted": false,
+"postedDate": null,
+"fb": "per Nov 23 feedback"
+},
+{
+"id": "D-05",
+"title": "kitchen & bathroom showcase (new proejct)",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Completed",
+"approval": "Approved",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "RMH D-5.mp4",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-06",
+"title": "Kitchen Renovation showcase",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Live",
+"approval": "Approved",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "RMH D-1.mp4",
+"posted": true,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-07",
+"title": "Choose the right floor",
+"type": "Carousel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-08",
+"title": "the avg vs good budget (refere to the notes)",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.pinterest.com/pin/1078682548271656860/",
+"notes": "same style tone, content will be like on left side \"the avg budget\" or use better sentence so it sounds positive not negative and on the right side opposite of the left side content the whole poster pronunce the meaning of the differenece",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-09",
+"title": "Free consultation offer poster",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "",
+"notes": "CHRISTMAS LOOK Heading:\nA CHRISTMAS GIFT FROM REMODEL MY HOME!\n\nText:\nThis holiday season, we're offering FREE On-Site Readings for homeowners planning their next renovation.\n\nNo better time to start planning the home you've always wanted!\n\nCTA:\nCLAIM YOUR FREE SITE VISIT!",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-10",
+"title": "DAVENPORT FOLLOWUP",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "Medium",
+"stage": "Scheduled",
+"approval": "Approved",
+"due": null,
+"ref": "- https://www.instagram.com/reel/DgQndAFxg6r/?utm_source=ig_web_copy_link&hvrq=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA==\n- ⁠https://www.instagram.com/reel/Dgcx2Aqicvg/?utm_source=ig_web_copy_link&jplx=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA==\n- ⁠https://www.instagram.com/reel/DgITqoQibP7/?utm_source=ig_web_copy_link&hvrq=MzRlODBiNWFlZA==&avpt=MzRlODBiNWFlZA==",
+"notes": "BASICALLY THIS IS A DAVEN PORT FOLLOWUP VIDEO MAKE IT INTO 1 OR MAKE IT INTO 2",
+"live": "RMH D-7 (DAVENPORT UPDTATES).mp4",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-04",
+"title": "year ending reel",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "Medium",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.instagram.com/reel/DgZPpm1xsjw/?knvt=MWkwNG9jNTAwYThpdw==",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-11",
+"title": "home renovation project",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Live",
+"approval": "Approved",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "RMH REEL D-8.mp4",
+"posted": true,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "D-12",
+"title": "custom home framing",
+"type": "Static Post",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Completed",
+"approval": "Pending",
+"due": null,
+"ref": "",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-01",
+"title": "Renovation Myths vs. Facts (Explaining reel)",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "",
+"notes": "EXPLAINER REEL AND AT THE END PITCH FR THE SERVICE",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-02",
+"title": "The art vs. artist reel",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.pinterest.com/pin/1035898351819465304/",
+"notes": "HALF OF THE TOP WILL BE CONSTRUCTION AND HALF BOTTOM WILL BE FINAL RESULT (USING ADAM PROJECT)",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-03",
+"title": "kitchen showcase",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.instagram.com/p/DF607bAt9bz/",
+"notes": "https://www.instagram.com/p/DF607bAt9bz/,         https://www.instagram.com/p/DT3gAbdkxod/",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-04",
+"title": "bathroom showcase",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.instagram.com/p/DaY4qdbEY-T/",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-05",
+"title": "bathroom detail project",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.instagram.com/p/DcOQDKnFX8I/",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-06",
+"title": "before you sign a contract do know these things",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.instagram.com/p/DZfbwQbR1DZ/",
+"notes": "",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+},
+{
+"id": "DC-00",
+"title": "January bank link (unfiled)",
+"type": "Reel",
+"platform": "Insta/Fb",
+"priority": "",
+"stage": "Idea",
+"approval": "Pending",
+"due": null,
+"ref": "https://www.facebook.com/share/p/1CxjsEMtdf/",
+"notes": "saved from Ideas sheet",
+"live": "",
+"posted": false,
+"postedDate": null,
+"fb": ""
+}
+];
+
+const STAGES = ['Idea','Scripting','Shooting','Editing','Review','Completed','Scheduled','Live'];
+const STAGE_COLORS = {'Idea':'#8A6FB8','Scripting':'#2F5D8A','Shooting':'#C97B3D','Editing':'#B85B7E','Review':'#DE9B35','Completed':'#3E8E5F','Scheduled':'#2F5D8A','Live':'#1F7A5C'};
+const TYPE_ICONS = {'Reel':'▶','Static Post':'▦','Carousel':'☰','Story':'◌','Long-form Video':'▭','Ad':'◆'};
+const LS_KEY = 'rmhBoard.v1';
+
+let items = load();
+let editId = null;
+
+function freshFromSeed(){
+  return JSON.parse(JSON.stringify(SEED));
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(LS_KEY);
+    if(raw) return JSON.parse(raw);
+  }catch(e){ /* preview panel or blocked storage — run in memory */ }
+  return freshFromSeed();
+}
+function save(){
+  try{ localStorage.setItem(LS_KEY, JSON.stringify(items)); }catch(e){}
+}
+function toast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._h); t._h = setTimeout(()=>t.classList.remove('show'), 2200);
+}
+function esc(s){
+  return String(s==null?'':s).replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function nextId(){
+  let mx = 0;
+  items.forEach(i=>{
+    const m = /^D-(\d+)$/i.exec(i.id||'');
+    if(m) mx = Math.max(mx, parseInt(m[1],10));
+  });
+  return 'D-' + String(mx+1).padStart(2,'0');
+}
+
+/* ---------- views ---------- */
+function setView(v){
+  ['board','cal','client'].forEach(x=>{
+    document.getElementById('v-'+x).classList.toggle('on', x===v);
+  });
+  render(v);
+}
+
+function render(view){
+  renderKpis();
+  const m = document.getElementById('main');
+  const hint = document.getElementById('hintbar');
+  if(view==='cal'){ hint.style.display='none'; m.innerHTML = calHTML(); }
+  else if(view==='client'){ hint.style.display='none'; m.innerHTML = clientHTML(); }
+  else { hint.style.display=''; m.innerHTML = boardHTML(); wireDnD(); }
+}
+
+function renderKpis(){
+  const total = items.filter(i=>!i.archived).length;
+  const inProd = items.filter(i=>['Scripting','Shooting','Editing','Review'].includes(i.stage)).length;
+  const appr = items.filter(i=>i.approval==='Approved').length;
+  const live = items.filter(i=>i.stage==='Live').length;
+  const ideasPending = items.filter(i=>i.stage==='Idea' && i.approval!=='Approved').length;
+  const decided = items.filter(i=>['Approved','Rejected','Changes Requested'].includes(i.approval)).length;
+  const rate = decided ? Math.round(appr/decided*100) : 0;
+  document.getElementById('kpis').innerHTML = `
+    <div class="kpi"><div class="n">${live}</div><div class="l">Live this month</div></div>
+    <div class="kpi"><div class="n">${inProd}</div><div class="l">In production</div></div>
+    <div class="kpi warn"><div class="n">${items.filter(i=>i.approval==='Pending').length}</div><div class="l">Awaiting approval</div></div>
+    <div class="kpi"><div class="n">${ideasPending}</div><div class="l">Ideas parked</div></div>
+    <div class="kpi"><div class="n">${rate}%</div><div class="l">Approval rate</div></div>`;
+}
+
+function boardHTML(){
+  let h = '<div class="board-wrap"><div class="board">';
+  STAGES.forEach(st=>{
+    const col = items.filter(i=>i.stage===st);
+    h += `<div class="col" data-stage="${st}">
+      <div class="col-head"><span class="dot" style="background:${STAGE_COLORS[st]}"></span>
+      <h2>${st}</h2><span class="cnt">${col.length}</span></div>
+      <div class="col-body">`;
+    col.forEach(i=> h += cardHTML(i));
+    h += '</div></div>';
+  });
+  return h + '</div></div>';
+}
+
+function cardHTML(i){
+  const ab = i.approval ? `<span class="badge b-${i.approval.toLowerCase().replace(/ /g,'')}">${i.approval}</span>` : '';
+  const due = i.due ? `<span class="due">due ${esc(fmtDate(i.due))}</span>` : '';
+  return `<button class="card" draggable="true" data-id="${esc(i.id)}" onclick="openEdit('${esc(i.id)}')">
+    <div class="top"><span class="chip">${esc(i.id)}</span>
+      ${i.posted? '<span class="donechip" style="font-size:9.5px;padding:1px 5px;">live</span>':''}
+      <span class="ticon">${TYPE_ICONS[i.type]||''}</span></div>
+    <div class="t">${esc(i.title)}</div>
+    <div class="meta">${ab}<span class="ptag">${esc(i.platform||'')}</span>${due}</div>
+  </button>`;
+}
+
+function wireDnD(){
+  let dragId = null;
+  document.querySelectorAll('.card').forEach(c=>{
+    c.addEventListener('dragstart', e=>{
+      dragId = c.dataset.id; c.classList.add('dragging');
+      e.dataTransfer.effectAllowed='move';
+    });
+    c.addEventListener('dragend', ()=>{ c.classList.remove('dragging'); });
+  });
+  document.querySelectorAll('.col').forEach(col=>{
+    col.addEventListener('dragover', e=>{ e.preventDefault(); col.classList.add('over'); });
+    col.addEventListener('dragleave', ()=> col.classList.remove('over'));
+    col.addEventListener('drop', e=>{
+      e.preventDefault(); col.classList.remove('over');
+      const it = items.find(x=>x.id===dragId);
+      if(it && it.stage !== col.dataset.stage){
+        it.stage = col.dataset.stage;
+        if(it.stage==='Live') it.posted = it.posted || true;
+        save(); render('board'); toast(`${it.id} → ${it.stage}`);
+      }
+    });
+  });
+}
+
+/* ---------- calendar ---------- */
+function calHTML(){
+  const Y=2026, M=11; // December
+  const first = new Date(Y,M,1);
+  const startDow = (first.getDay()+6)%7; // Monday start
+  const days = new Date(Y,M+1,0).getDate();
+  let h = `<div class="cal-wrap"><div class="cal-head"><h2>December 2026</h2><span>click a day to schedule content there</span></div><div class="cal-grid">`;
+  ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].forEach(d=> h+=`<div class="cal-dow">${d}</div>`);
+  for(let e=0;e<startDow;e++) h += '<div class="cal-cell empty"></div>';
+  const today = new Date();
+  for(let d=1;d<=days;d++){
+    const iso = `${Y}-${String(M+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const isToday = today.getFullYear()===Y && today.getMonth()===M && today.getDate()===d;
+    let evs = '';
+    items.forEach(i=>{
+      if(i.due===iso) evs += `<button class="ev due" onclick="openEdit('${esc(i.id)}')">⏳ ${esc(i.id)} ${esc((i.title||'').slice(0,14))}</button>`;
+      if(i.postedDate===iso) evs += `<button class="ev live" onclick="openEdit('${esc(i.id)}')">● ${esc(i.id)} went live</button>`;
+      if(i.schedDate===iso) evs += `<button class="ev sched" onclick="openEdit('${esc(i.id)}')">▶ ${esc(i.id)} scheduled</button>`;
+    });
+    h += `<div class="cal-cell${isToday?' today':''}" onclick="openNew('${iso}')"><span class="d">${d}</span>${evs}</div>`;
+  }
+  return h + '</div></div>';
+}
+
+/* ---------- client view ---------- */
+function clientHTML(){
+  const live = items.filter(i=>i.stage==='Live');
+  const sched = items.filter(i=>i.stage==='Scheduled');
+  const working = items.filter(i=>['Scripting','Shooting','Editing','Review'].includes(i.stage));
+  const pending = items.filter(i=>i.approval==='Pending' && i.stage!=='Idea');
+  const ideas = items.filter(i=>i.stage==='Idea');
+  const planned = live.length + sched.length + working.length + pending.length || 1;
+  const pct = Math.round((live.length/planned)*100);
+
+  let h = `<div class="client">
+    <div class="hello">December at a glance</div>
+    <div class="sub">Remodel My Home · content progress</div>
+    <div class="prog">
+      <div class="bar"><div class="fill" style="width:${pct}%"></div></div>
+      <div class="cap"><span>${live.length} of ${planned} planned pieces live</span><span>${pct}%</span></div>
+    </div>`;
+
+  h += `<div class="csec"><h3>Live now</h3>`;
+  h += live.length ? live.map(i=>`
+    <div class="crow"><span class="st">live</span>
+      <div><div class="tt">${esc(i.title)}</div><div class="dd">${esc(i.type)} · ${esc(i.platform||'')}${i.live? ' · '+esc(i.live):''}</div></div>
+      <span class="donechip">published</span></div>`).join('')
+    : '<div class="crow"><div class="dd">Nothing live yet — the first posts are queued.</div></div>';
+  h += '</div>';
+
+  if(sched.length){
+    h += `<div class="csec"><h3>Queued to publish</h3>` + sched.map(i=>`
+      <div class="crow"><span class="st">scheduled</span>
+        <div><div class="tt">${esc(i.title)}</div><div class="dd">${esc(i.type)} · ${esc(i.platform||'')}</div></div></div>`).join('') + '</div>';
+  }
+
+  h += `<div class="csec"><h3>In the works</h3>`;
+  h += working.length ? working.map(i=>`
+    <div class="crow"><span class="st">${esc(i.stage).toLowerCase()}</span>
+      <div><div class="tt">${esc(i.title)}</div><div class="dd">${esc(i.type)} · ${esc(i.platform||'')}</div></div>
+      ${i.approval==='Approved'?'<span class="donechip">approved</span>':''}</div>`).join('')
+    : '<div class="crow"><div class="dd">All caught up — nothing in production right now.</div></div>';
+  h += '</div>';
+
+  h += `<div class="csec"><h3>Needs your sign-off</h3>`;
+  h += pending.length ? pending.map(i=>`
+    <div class="crow"><span class="st">awaiting you</span>
+      <div><div class="tt">${esc(i.title)}</div><div class="dd">${esc(i.type)} · ${esc(i.platform||'')}${i.fb? ' · '+esc(i.fb):''}</div></div>
+      <div class="act">
+        <button class="abtn ok" onclick="clientDecide('${esc(i.id)}','Approved')">Approve</button>
+        <button class="abtn no" onclick="clientDecide('${esc(i.id)}','Changes Requested')">Request changes</button>
+        <button class="abtn rej" onclick="clientDecide('${esc(i.id)}','Rejected')">Reject</button>
+      </div></div>`).join('')
+    : '<div class="crow"><div class="dd">Nothing waiting — everything is approved. 🎉</div></div>';
+  h += '</div>';
+
+  if(ideas.length){
+    h += `<div class="csec"><h3>Ideas for next</h3>` + ideas.map(i=>`
+      <div class="crow"><div><div class="tt">${esc(i.title)}</div><div class="dd">${esc(i.type)}${i.notes? ' · '+esc(i.notes).slice(0,90):''}</div></div>
+      <div class="act"><button class="abtn ok" onclick="clientDecide('${esc(i.id)}','Approved')">Green-light</button>
+      <button class="abtn rej" onclick="clientDecide('${esc(i.id)}','Rejected')">Red-light</button></div></div>`).join('') + '</div>';
+  }
+  return h + '</div>';
+}
+
+function clientDecide(id, decision){
+  const it = items.find(x=>x.id===id); if(!it) return;
+  it.approval = decision;
+  if(decision==='Changes Requested'){
+    const note = prompt('What should change?');
+    if(note) it.fb = note;
+    if(it.stage==='Idea') it.stage='Idea'; // stays parked
+  }
+  if(decision==='Approved' && it.stage==='Idea'){ it.stage='Scripting'; }
+  save(); render('client');
+  toast(decision==='Approved' ? `${id} approved` : decision==='Rejected' ? `${id} rejected` : `${id} — changes requested`);
+}
+
+/* ---------- drawer: edit ---------- */
+function fillStageSelects(){
+  const opts = STAGES.map(s=>`<option>${s}</option>`).join('');
+  document.getElementById('f-stage').innerHTML = opts;
+  document.getElementById('n-stage').innerHTML = opts;
+}
+function openEdit(id){
+  const it = items.find(x=>x.id===id); if(!it) return;
+  editId = id;
+  document.getElementById('itemTitle').textContent = `Edit ${it.id}`;
+  document.getElementById('f-title').value = it.title||'';
+  document.getElementById('f-stage').value = it.stage||'Idea';
+  document.getElementById('f-appr').value = it.approval||'Pending';
+  document.getElementById('f-type').value = it.type||'Reel';
+  document.getElementById('f-plat').value = it.platform||'Insta/Fb';
+  document.getElementById('f-prio').value = it.priority||'';
+  document.getElementById('f-due').value = it.due||'';
+  document.getElementById('f-posted').value = it.postedDate||'';
+  document.getElementById('f-live').value = it.live||'';
+  document.getElementById('f-ref').value = it.ref||'';
+  document.getElementById('f-notes').value = it.notes||'';
+  document.getElementById('f-fb').value = it.fb||'';
+  document.getElementById('veil-item').classList.add('open');
+}
+function saveItem(){
+  const it = items.find(x=>x.id===editId); if(!it) return;
+  it.title = val('f-title'); it.stage = val('f-stage'); it.approval = val('f-appr');
+  it.type = val('f-type'); it.platform = val('f-plat'); it.priority = val('f-prio');
+  it.due = val('f-due')||null; it.postedDate = val('f-posted')||null;
+  it.live = val('f-live'); it.ref = val('f-ref'); it.notes = val('f-notes'); it.fb = val('f-fb');
+  if(it.stage==='Live') it.posted = true; else if(it.stage!=='Live' && !it.postedDate) it.posted = false;
+  save(); closeDrawers(); render(currentView); toast(`${it.id} saved`);
+}
+function deleteItem(){
+  if(!editId) return;
+  if(!confirm(`Delete ${editId} from the board?`)) return;
+  items = items.filter(x=>x.id!==editId);
+  save(); closeDrawers(); render(currentView); toast('Deleted');
+}
+
+/* ---------- new ---------- */
+function openNew(dateIso){
+  ['n-title','n-ref','n-notes'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('n-due').value = dateIso||'';
+  document.getElementById('veil-new').classList.add('open');
+  document.getElementById('n-title').focus();
+}
+function createItem(){
+  const title = val('n-title');
+  if(!title){ toast('Give it a title first'); document.getElementById('n-title').focus(); return; }
+  const it = {
+    id: nextId(), title,
+    type: val('n-type'), platform: val('n-plat'), priority: val('n-prio'),
+    stage: val('n-stage'), approval:'Pending',
+    due: val('n-due')||null, ref: val('n-ref'), notes: val('n-notes'),
+    live:'', posted:false, postedDate:null
+  };
+  items.push(it);
+  save(); closeDrawers(); render(currentView); toast(`${it.id} added`);
+}
+
+/* ---------- util ---------- */
+function val(id){ return document.getElementById(id).value.trim(); }
+function fmtDate(iso){
+  const [y,m,d] = iso.split('-').map(Number);
+  return d + ' ' + ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][m-1];
+}
+function closeDrawers(){
+  document.querySelectorAll('.veil').forEach(v=>v.classList.remove('open'));
+  editId = null;
+}
+document.querySelectorAll('.veil').forEach(v=>{
+  v.addEventListener('click', e=>{ if(e.target===v) closeDrawers(); });
+});
+document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeDrawers(); });
+
+function exportJSON(){
+  const blob = new Blob([JSON.stringify(items,null,1)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'rmh-content-backup.json';
+  a.click();
+  toast('Backup downloaded');
+}
+function resetData(){
+  if(!confirm('Reset the board back to the original data from RMH Dec.xlsx? Your changes will be lost.')) return;
+  items = freshFromSeed(); save(); render(currentView); toast('Board reset to original');
+}
+
+/* ---------- boot ---------- */
+let currentView = 'board';
+fillStageSelects();
+// capture view switches
+['board','cal','client'].forEach(v=>{
+  document.getElementById('v-'+v).addEventListener('click', ()=>{ currentView = v; });
+});
+render(currentView);
+</script>
+</body>
+</html>
