@@ -152,6 +152,7 @@ function App() {
     if (taskError) { setError(taskError.message); return; }
     const { error: updateError } = await supabase.from('content_items').update({ client_notified_at: new Date().toISOString() }).eq('id', item.id).is('client_notified_at', null);
     if (updateError) { setError(updateError.message); return; }
+    await supabase.from('portal_tasks').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('content_id', item.id).eq('task_type', 'admin_review').eq('status', 'open');
     await notifyUsers(clients.map(person => person.id), item.id, 'Content ready for review', `${item.title} is ready for your approval.`, 'review');
     await notifyUsers([session.user.id], item.id, 'Client notified', `The client has been notified about ${item.title}.`, 'sent');
     setNotice('Client notified. A review task has been added to their My Tasks page.');
@@ -197,11 +198,23 @@ function App() {
 
   async function updateStage(item, stage) {
     setError('');
-    const { error: updateError } = await supabase.from('content_items').update({ stage }).eq('id', item.id);
+    const stageUpdate = stage === 'Review' && role === 'designer' ? { stage, client_notified_at: null } : { stage };
+    const { error: updateError } = await supabase.from('content_items').update(stageUpdate).eq('id', item.id);
     if (updateError) setError(updateError.message);
     else {
       setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row));
       if (selected?.id === item.id) setSelected({ ...selected, stage });
+      if (stage === 'Editing' && role === 'admin') {
+        const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+        if (designers?.length) {
+          await supabase.from('portal_tasks').insert(designers.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Editing: ${item.title}`, description: 'Admin moved this content into Editing. Please work on the latest brief and feedback.', task_type: 'editing', status: 'open', due_date: item.due_date || null })));
+          await notifyUsers(designers.map(person => person.id), item.id, 'New editing task', `${item.title} is ready for editing.`, 'editing');
+        }
+      }
+      if (stage === 'Live' && role === 'admin') {
+        const { data: clients } = await supabase.from('profiles').select('id').eq('role', 'client');
+        if (clients?.length) await notifyUsers(clients.map(person => person.id), item.id, 'Content is now live', `${item.title} has been marked Live.`, 'live');
+      }
       if (stage === 'Review' && role === 'designer') {
         const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
         if (admins?.length) {
@@ -253,7 +266,8 @@ function App() {
 
   const visibleRoleItems = useMemo(() => role === 'client' ? items.filter(item => item.stage !== 'Review' || item.client_notified_at) : items, [items, role]);
   const monthItems = useMemo(() => visibleRoleItems.filter(item => (item.board_month || '2026-12') === selectedMonth), [visibleRoleItems, selectedMonth]);
-  const openTasks = useMemo(() => tasks.filter(task => task.status === 'open'), [tasks]);
+  const myTasks = useMemo(() => tasks.filter(task => task.assigned_to === session?.user?.id), [tasks, session]);
+  const openTasks = useMemo(() => myTasks.filter(task => task.status === 'open'), [myTasks]);
   const unreadCount = notifications.filter(item => !item.read_at).length;
   const filtered = useMemo(() => monthItems.filter(item => `${item.title} ${item.code || ''} ${item.brief || ''}`.toLowerCase().includes(query.toLowerCase())), [monthItems, query]);
   const visibleItems = filtered;
