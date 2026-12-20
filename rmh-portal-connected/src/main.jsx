@@ -209,8 +209,8 @@ function App() {
     const { error: updateError } = await supabase.from('content_items').update(stageUpdate).eq('id', item.id);
     if (updateError) setError(updateError.message);
     else {
-      setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row));
-      if (selected?.id === item.id) setSelected({ ...selected, stage });
+      setItems(current => current.map(row => row.id === item.id ? { ...row, ...stageUpdate } : row));
+      if (selected?.id === item.id) setSelected({ ...selected, ...stageUpdate });
       if (stage === 'Editing' && role === 'admin' && isGraphicContent(item)) {
         const { data: designers } = await supabase.from('profiles').select('id').ilike('role', 'designer');
         if (designers?.length) await notifyUsers(designers.map(person => person.id), item.id, 'Graphic post ready', `${item.title} is ready for design/editing.`, 'graphic_post');
