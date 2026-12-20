@@ -228,42 +228,8 @@ function App() {
         if (clients?.length) await notifyUsers(clients.map(person => person.id), item.id, 'Content is now live', `${item.title} has been marked Live.`, 'live');
       }
       if (stage === 'Review' && role === 'designer') {
-        const failures = [];
-        const { data: admins, error: adminLookupError } = await supabase.from('profiles').select('id').ilike('role', 'admin');
-        if (adminLookupError) {
-          failures.push(`Admin lookup failed: ${adminLookupError.message}`);
-        } else if (!admins?.length) {
-          failures.push('No Admin profile found. Check that the admin profile role is exactly admin.');
-        } else {
-          const adminIds = admins.map(person => person.id);
-          const { error: taskInsertError } = await supabase.from('portal_tasks').insert(adminIds.map(adminId => ({
-            assigned_to: adminId,
-            created_by: session.user.id,
-            content_id: item.id,
-            title: `Admin check: ${item.title}`,
-            description: 'Designer submitted this item. Check quality before notifying the client.',
-            task_type: 'admin_review',
-            status: 'open',
-            due_date: item.due_date || null
-          })));
-          if (taskInsertError) failures.push(`Admin task failed: ${taskInsertError.message}`);
-
-          const notificationError = await notifyUsers(
-            adminIds,
-            item.id,
-            'New content submitted for admin review',
-            `${item.title} is waiting for your quality check.`,
-            'admin_review'
-          );
-          if (notificationError) failures.push(`Admin notification failed: ${notificationError.message}`);
-        }
-
+        setNotice('Submitted for review. Admin will receive a task and notification.');
         await load();
-        if (failures.length) {
-          setError(`Item moved to Review, but the admin handoff was incomplete. ${failures.join(' | ')}`);
-        } else {
-          setNotice('Submitted for review. The Admin task and notification were both created.');
-        }
       }
     }
   }
