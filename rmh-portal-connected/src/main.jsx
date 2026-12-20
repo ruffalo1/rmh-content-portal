@@ -6,7 +6,7 @@ import {
   MessageSquare, RefreshCw, ArrowLeft, ExternalLink, ChevronLeft,
   ChevronRight, GripVertical, Users, Link2, Layers3, Clapperboard, Lightbulb,
   PencilRuler, MessageCircle, CheckCircle2, CalendarCheck, Radio, Sparkles,
-  Activity, Clock3, Bell, ClipboardList, CheckCheck, ChevronDown
+  Activity, Clock3, Bell, ClipboardList, CheckCheck, ChevronDown, Trash2, Archive, RotateCcw
 } from 'lucide-react';
 import './style.css';
 
@@ -36,6 +36,7 @@ function App() {
   const [showCreate, setShowCreate] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState('2026-12');
   const [draggedId, setDraggedId] = useState(null);
+  const [archiveView, setArchiveView] = useState(false);
   const [onlineMembers, setOnlineMembers] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [notifications, setNotifications] = useState([]);
@@ -238,6 +239,30 @@ function App() {
     }
   }
 
+  async function archiveItem(item) {
+    if (role !== 'admin' || !item) return;
+    if (!window.confirm(`Move “${item.title}” to the archive? You can restore it later.`)) return;
+    const { error: archiveError } = await supabase.from('content_items').update({ archived_at: new Date().toISOString(), archived_by: session.user.id }).eq('id', item.id);
+    if (archiveError) { setError(archiveError.message); return; }
+    setSelected(current => current?.id === item.id ? null : current);
+    setDraggedId(null); setNotice('Content moved to Archive.'); await load();
+  }
+
+  async function restoreItem(item) {
+    if (role !== 'admin' || !item) return;
+    const { error: restoreError } = await supabase.from('content_items').update({ archived_at: null, archived_by: null }).eq('id', item.id);
+    if (restoreError) { setError(restoreError.message); return; }
+    setSelected(null); setNotice('Content restored to the board.'); await load();
+  }
+
+  async function permanentlyDeleteItem(item) {
+    if (role !== 'admin' || !item?.archived_at) return;
+    if (!window.confirm(`Permanently delete “${item.title}”? This cannot be undone.`)) return;
+    const { error: deleteError } = await supabase.from('content_items').delete().eq('id', item.id);
+    if (deleteError) { setError(deleteError.message); return; }
+    setSelected(null); setNotice('Content permanently deleted.'); await load();
+  }
+
   async function saveItemDetails() {
     if (!selected) return;
     setError('');
@@ -273,13 +298,16 @@ function App() {
     setFeedback(''); setSelected(null); await load();
   }
 
-  const visibleRoleItems = useMemo(() => role === 'client' ? items.filter(item => item.stage !== 'Review' || item.client_notified_at) : items, [items, role]);
+  const activeItems = useMemo(() => items.filter(item => !item.archived_at), [items]);
+  const archivedItems = useMemo(() => items.filter(item => item.archived_at), [items]);
+  const visibleRoleItems = useMemo(() => role === 'client' ? activeItems.filter(item => item.stage !== 'Review' || item.client_notified_at) : activeItems, [activeItems, role]);
   const monthItems = useMemo(() => visibleRoleItems.filter(item => (item.board_month || '2026-12') === selectedMonth), [visibleRoleItems, selectedMonth]);
   const myTasks = useMemo(() => tasks.filter(task => task.assigned_to === session?.user?.id), [tasks, session]);
   const openTasks = useMemo(() => myTasks.filter(task => task.status === 'open'), [myTasks]);
   const unreadCount = notifications.filter(item => !item.read_at).length;
   const filtered = useMemo(() => monthItems.filter(item => `${item.title} ${item.code || ''} ${item.brief || ''}`.toLowerCase().includes(query.toLowerCase())), [monthItems, query]);
   const visibleItems = filtered;
+  const archivedMonthItems = useMemo(() => archivedItems.filter(item => (item.board_month || '2026-12') === selectedMonth && `${item.title} ${item.code || ''}`.toLowerCase().includes(query.toLowerCase())), [archivedItems, selectedMonth, query]);
   const graphicItems = useMemo(() => monthItems.filter(item => ['Static Post', 'Carousel', 'Story'].includes(item.content_type)), [monthItems]);
   const reelItems = useMemo(() => monthItems.filter(item => item.content_type === 'Reel'), [monthItems]);
   const countStages = (list) => Object.fromEntries(stages.map(stage => [stage, list.filter(item => item.stage === stage).length]));
@@ -346,7 +374,7 @@ function App() {
             </div>
           </section>
         </div>
-        <div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><span>{visibleItems.length} items shown</span></div>
+        <div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><div className="board-toolbar-actions"><span>{archiveView ? archivedMonthItems.length : visibleItems.length} items shown</span>{role === 'admin' && <button className={`archive-toggle ${archiveView ? 'active' : ''}`} onClick={() => { setArchiveView(v => !v); setSelected(null); }}><Archive size={15}/>{archiveView ? 'Back to board' : `Archive${archivedItems.length ? ` (${archivedItems.length})` : ''}`}</button>}</div></div>
       </>}
 
       {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div>
@@ -355,10 +383,11 @@ function App() {
           {role !== 'client' && <div className="detail-section"><h3>Internal Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>}{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
           <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
             {role === 'admin' && selected.stage === 'Review' && <div className="admin-notify-box"><b>{selected.client_notified_at ? 'Client has been notified' : 'Admin quality check'}</b><p>{selected.client_notified_at ? 'This item is already available in the client task center.' : 'Check the content first. Notify Client will create a review task and send an in-portal notification.'}</p>{!selected.client_notified_at && <button className="primary" onClick={() => notifyClient(selected)}><Bell size={15}/> Notify Client</button>}</div>}
+            {role === 'admin' && <div className="admin-content-actions">{selected.archived_at ? <><p>This item is archived and hidden from the active board.</p><button className="primary" onClick={() => restoreItem(selected)}><RotateCcw size={15}/> Restore to board</button><button className="danger" onClick={() => permanentlyDeleteItem(selected)}><Trash2 size={15}/> Delete permanently</button></> : <button className="archive-button" onClick={() => archiveItem(selected)}><Archive size={15}/> Move to Archive</button>}</div>}
             {role === 'client' && selected.stage === 'Review' && selected.client_notified_at && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Need Changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
           </div></div></section>
       : tab === 'Tasks' ? <section className="tasks-page"><div className="tasks-intro"><div><h2>Your work, in one place.</h2><p className="muted">Tasks assigned to your account, with links back to the content.</p></div><span className="task-total">{openTasks.length} open</span></div>{openTasks.length ? <div className="task-list">{openTasks.map(task => { const linkedItem = items.find(item => item.id === task.content_id); return <article className="task-card" key={task.id}><div className="task-card-icon"><ClipboardList size={19}/></div><div className="task-card-copy"><div className="task-card-top"><b>{task.title}</b><span className={`task-kind ${task.task_type}`}>{String(task.task_type || 'task').replaceAll('_',' ')}</span></div><p>{task.description || 'No additional instructions.'}</p><small>{linkedItem ? `${linkedItem.content_type} · ${linkedItem.stage}` : 'Workspace task'}{task.due_date ? ` · Due ${task.due_date}` : ''}</small></div><div className="task-actions">{linkedItem && <button className="secondary" onClick={() => { setSelected(linkedItem); setFeedback(linkedItem.client_feedback || ''); setTab('Board'); }}>Open content</button>}{role !== 'client' && <button className="primary" onClick={() => completeTask(task)}><CheckCheck size={15}/> Complete</button>}</div></article>; })}</div> : <div className="empty-tasks"><ClipboardList size={34}/><h3>You're all caught up.</h3><p>No open tasks assigned to you right now.</p></div>}</section>
-      : tab === 'Board' ? <div className="board">{stages.map(stage => { const stageItems = visibleItems.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b><span className={`column-stage-icon stage-${stage.toLowerCase()}`}>{React.createElement(stageIcons[stage], { size: 14 })}</span>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>
+      : tab === 'Board' ? (archiveView && role === 'admin' ? <section className="archive-list">{archivedMonthItems.length ? archivedMonthItems.map(item => <article className="archive-card" key={item.id}><div><span className="type">{item.content_type} · {item.code || 'No code'}</span><h3>{item.title}</h3><small>Archived {new Date(item.archived_at).toLocaleDateString()}</small></div><div className="archive-card-actions"><button className="secondary" onClick={() => setSelected(item)}>View</button><button className="primary" onClick={() => restoreItem(item)}><RotateCcw size={14}/> Restore</button><button className="danger" onClick={() => permanentlyDeleteItem(item)}><Trash2 size={14}/> Delete</button></div></article>) : <div className="empty-tasks"><Archive size={32}/><h3>Archive is empty</h3><p>Archived content for this month will appear here.</p></div>}</section> : <><div className="board">{stages.map(stage => { const stageItems = visibleItems.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b><span className={`column-stage-icon stage-${stage.toLowerCase()}`}>{React.createElement(stageIcons[stage], { size: 14 })}</span>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>{role === 'admin' && draggedId && <div className="drag-trash-zone" onDragOver={e => { e.preventDefault(); e.currentTarget.classList.add('drag-over'); }} onDragLeave={e => e.currentTarget.classList.remove('drag-over')} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); e.currentTarget.classList.remove('drag-over'); if (item) archiveItem(item); setDraggedId(null); }}><Trash2 size={20}/><span>Drop here to archive</span></div>}</> )
       : <section className="calendar-wrap panel"><div className="calendar-heading"><div><h2>{monthLabel(selectedMonth)}</h2><p className="muted">Content dates for this board month</p></div><div className="calendar-nav"><button className="iconbtn" onClick={() => changeMonth(-1)}><ChevronLeft size={17} /></button><button className="iconbtn" onClick={() => changeMonth(1)}><ChevronRight size={17} /></button></div></div><div className="calendar-grid">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <div className="calendar-weekday" key={day}>{day}</div>)}{calendarCells.map((day, index) => { const dateKey = day ? `${selectedMonth}-${String(day).padStart(2, '0')}` : null; const dayItems = dateKey ? filtered.filter(item => itemDay(item) === dateKey) : []; return <div className={`calendar-cell ${day ? '' : 'empty'}`} key={`${index}-${day || 'blank'}`}>{day && <><b>{day}</b>{dayItems.map(item => <button className={`calendar-item stage-${item.stage.toLowerCase()}`} key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }} title={item.title}>{item.title}</button>)}</>}</div>; })}</div><div className="calendar-unscheduled"><h3>Without a due date</h3>{filtered.filter(item => !itemDay(item)).length ? filtered.filter(item => !itemDay(item)).map(item => <button key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>{item.title} <span>{item.stage}</span></button>) : <p className="muted">All items in this month have dates, or there is no undated content.</p>}</div></section>}
     </main>
     {role !== 'client' && <button className="floating-create" onClick={() => openCreate()} aria-label="Create new content"><Plus size={21} /><span>New Content</span></button>}
