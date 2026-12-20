@@ -48,3 +48,173 @@ function App() {
     if (!supabase || !session?.user) return;
     setLoading(true);
     setError('');
+    const { error: moveError } = await supabase.from('content_items')
+      .update({ stage: 'Editing' }).in('stage', ['Scripting', 'Shooting']);
+    if (moveError) setError(`Could not move older items to Editing: ${moveError.message}`);
+
+    const [profileResult, itemsResult] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', session.user.id).single(),
+      supabase.from('content_items').select('*').order('created_at', { ascending: false })
+    ]);
+    if (profileResult.error) setError('Profile not found. Ask the portal admin to add your user to public.profiles.');
+    else setProfile(profileResult.data);
+    if (itemsResult.error) setError(itemsResult.error.message);
+    else setItems(itemsResult.data || []);
+    setLoading(false);
+  }
+
+  useEffect(() => {
+    if (!supabase) { setLoading(false); return; }
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    return () => subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (session) load();
+    else { setProfile(null); setItems([]); setOnlineMembers([]); setLoading(false); }
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !supabase) return;
+    const channel = supabase.channel('rmh-live-board')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'content_items' }, () => load())
+      .subscribe();
+    return () => supabase.removeChannel(channel);
+  }, [session]);
+
+  useEffect(() => {
+    if (!session || !profile || !supabase || role === 'client') return;
+    const channel = supabase.channel('rmh-team-presence', { config: { presence: { key: session.user.id } } });
+    const sync = () => {
+      const state = channel.presenceState();
+      const people = Object.values(state).flat().map(member => ({
+        user_id: member.user_id, display_name: member.display_name || 'Team member', role: member.role || 'member'
+      }));
+      const unique = [...new Map(people.map(person => [person.user_id, person])).values()];
+      setOnlineMembers(unique);
+    };
+    channel.on('presence', { event: 'sync' }, sync)
+      .on('presence', { event: 'join' }, sync)
+      .on('presence', { event: 'leave' }, sync)
+      .subscribe(async (status) => {
+        if (status === 'SUBSCRIBED') {
+          await channel.track({ user_id: session.user.id, display_name: profile.display_name || session.user.email, role });
+          sync();
+        }
+      });
+    return () => { supabase.removeChannel(channel); setOnlineMembers([]); };
+  }, [session, profile, role]);
+
+  useEffect(() => {
+    if (!selected) return;
+    setEditBoardMonth(selected.board_month || '2026-12');
+    setEditDriveUrl(selected.drive_url || '');
+    setEditDueDate(selected.due_date || '');
+  }, [selected]);
+
+  async function signIn(event) {
+    event.preventDefault(); setError('');
+    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+    if (signInError) setError(signInError.message);
+  }
+  async function signOut() { await supabase.auth.signOut(); setSession(null); }
+
+  async function createItem(event) {
+    event.preventDefault(); setError('');
+    const payload = { ...form, due_date: form.due_date || null, board_month: form.board_month || selectedMonth, drive_url: form.drive_url.trim() || null, created_by: session.user.id };
+    const { error: insertError } = await supabase.from('content_items').insert(payload);
+    if (insertError) { setError(insertError.message); return; }
+    setNotice('Content added successfully.'); setShowCreate(false);
+    setSelectedMonth(form.board_month || selectedMonth);
+    setForm({ title: '', content_type: 'Reel', platform: 'Instagram', priority: 'Medium', stage: 'Idea', due_date: '', board_month: selectedMonth, drive_url: '', brief: '' });
+    await load();
+  }
+
+  async function updateStage(item, stage) {
+    setError('');
+    const { error: updateError } = await supabase.from('content_items').update({ stage }).eq('id', item.id);
+    if (updateError) setError(updateError.message);
+    else { setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row)); if (selected?.id === item.id) setSelected({ ...selected, stage }); }
+  }
+
+  async function saveItemDetails() {
+    if (!selected) return;
+    setError('');
+    const updates = { board_month: editBoardMonth, drive_url: editDriveUrl.trim() || null, due_date: editDueDate || null };
+    const { error: updateError } = await supabase.from('content_items').update(updates).eq('id', selected.id);
+    if (updateError) { setError(updateError.message); return; }
+    const updated = { ...selected, ...updates };
+    setSelected(updated); setItems(current => current.map(item => item.id === selected.id ? updated : item));
+    setSelectedMonth(editBoardMonth); setNotice('Content details saved.');
+  }
+
+  async function decide(item, approval) {
+    setError('');
+    const { error: updateError } = await supabase.from('content_items').update({ approval, client_feedback: feedback }).eq('id', item.id);
+    if (updateError) { setError(updateError.message); return; }
+    const { error: logError } = await supabase.from('activity_log').insert({ content_id: item.id, actor_id: session.user.id, event_type: 'client_decision', message: `${approval}${feedback ? ': ' + feedback : ''}` });
+    if (logError) setError(`Decision saved, but activity log could not be written: ${logError.message}`);
+    else setNotice('Your decision was submitted.');
+    setFeedback(''); setSelected(null); await load();
+  }
+
+  const monthItems = useMemo(() => items.filter(item => (item.board_month || '2026-12') === selectedMonth), [items, selectedMonth]);
+  const filtered = useMemo(() => monthItems.filter(item => `${item.title} ${item.code || ''} ${item.brief || ''}`.toLowerCase().includes(query.toLowerCase())), [monthItems, query]);
+  const monthDate = new Date(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5, 7)) - 1, 1);
+  const calendarCells = useMemo(() => {
+    const year = Number(selectedMonth.slice(0, 4)); const month = Number(selectedMonth.slice(5, 7)) - 1;
+    const first = new Date(year, month, 1); const startOffset = (first.getDay() + 6) % 7;
+    const count = new Date(year, month + 1, 0).getDate();
+    return [...Array(startOffset).fill(null), ...Array.from({ length: count }, (_, i) => i + 1)];
+  }, [selectedMonth]);
+
+  function changeMonth(delta) {
+    const next = new Date(monthDate.getFullYear(), monthDate.getMonth() + delta, 1);
+    setSelectedMonth(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`);
+  }
+  function openCreate(stage = 'Idea') {
+    setForm(current => ({ ...current, stage, board_month: selectedMonth })); setShowCreate(true);
+  }
+  function driveLink(item) {
+    if (!item.drive_url) return null;
+    return <a className="drive-link" href={item.drive_url} target="_blank" rel="noreferrer" onClick={e => e.stopPropagation()}><Link2 size={13} /> Open Drive <ExternalLink size={12} /></a>;
+  }
+
+  if (!isConfigured) return <div className="setup"><div className="brand">RMH <span>CONTENT PORTAL</span></div><h1>Connect your Supabase project</h1><p>Create <code>.env.local</code> in the project root and add the project values.</p><pre>VITE_SUPABASE_URL=your_project_url{"\n"}VITE_SUPABASE_ANON_KEY=your_publishable_key</pre><p>Never use a service-role or secret key in frontend code.</p></div>;
+  if (!session) return <main className="login"><div className="brand">RMH <span>CONTENT PORTAL</span></div><section className="loginbox"><p className="eyebrow">WORKSPACE ACCESS</p><h1>Welcome back.</h1><p className="muted">Sign in to your Remodel My Home content workspace.</p><form onSubmit={signIn}><label>Email<input type="email" value={email} onChange={e => setEmail(e.target.value)} required /></label><label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} required /></label><button className="primary" type="submit">Sign in</button></form>{error && <p className="error">{error}</p>}</section></main>;
+
+  return <div className="app">
+    <aside>
+      <div className="brand">RMH <span>CONTENT PORTAL</span></div>
+      <nav>
+        <button className={tab === 'Board' ? 'active' : ''} onClick={() => { setTab('Board'); setSelected(null); }}><LayoutDashboard size={17} /> Content board</button>
+        <button className={tab === 'Calendar' ? 'active' : ''} onClick={() => { setTab('Calendar'); setSelected(null); }}><CalendarDays size={17} /> Calendar</button>
+      </nav>
+      {role !== 'client' && <div className="presence-panel"><div className="presence-title"><Users size={14} /> Team online <b>{onlineMembers.length}</b></div>{onlineMembers.length ? onlineMembers.map(person => <div className="presence-person" key={person.user_id}><i /> <span>{person.display_name}</span><small>{person.user_id === session.user.id ? 'You' : person.role}</small></div>) : <p>Connecting to team status…</p>}</div>}
+      <div className="sidebottom"><div className="avatar">{profile?.display_name?.[0] || 'R'}</div><div className="profile-copy"><b>{profile?.display_name || session.user.email}</b><small>{role || 'Member'}</small></div><button className="iconbtn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button></div>
+    </aside>
+
+    <main className="main">
+      <header><div><p className="eyebrow">REMODEL MY HOME / WORKSPACE</p><h1>{tab === 'Board' ? 'Content board' : 'Publishing calendar'}</h1></div><div className="header-actions"><span className="role">{role || 'Member'}</span><button className="iconbtn" onClick={load} aria-label="Refresh content" title="Refresh"><RefreshCw size={17} /></button></div></header>
+      {!selected && <div className="monthbar"><div><small>BOARD MONTH</small><strong>{monthLabel(selectedMonth)}</strong><span>Showing content assigned to this month</span></div><div className="month-controls"><button className="iconbtn" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft size={17} /></button><input type="month" value={selectedMonth} onChange={e => e.target.value && setSelectedMonth(e.target.value)} aria-label="Select board month" /><button className="iconbtn" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight size={17} /></button></div></div>}
+      {error && <div className="alert error">{error}</div>}{notice && <div className="alert">{notice}</div>}
+
+      {!selected && tab === 'Board' && <><div className="stats"><div><small>Month content</small><strong>{monthItems.length}</strong></div><div><small>In production</small><strong>{monthItems.filter(item => ['Editing', 'Review'].includes(item.stage)).length}</strong></div><div><small>Awaiting approval</small><strong>{monthItems.filter(item => item.stage === 'Review' && item.approval === 'Pending').length}</strong></div><div><small>Completed / Live</small><strong>{monthItems.filter(item => ['Completed', 'Live'].includes(item.stage)).length}</strong></div></div><div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><span>{filtered.length} items</span></div></>}
+
+      {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div>
+        <div className="detail-grid"><div className="detail-main panel"><h2>Content details</h2><div className="detail-fields"><div><small>Board month</small><b>{monthLabel(selected.board_month || '2026-12')}</b></div><div><small>Content type</small><b>{selected.content_type}</b></div><div><small>Platform</small><b>{selected.platform}</b></div><div><small>Priority</small><b>{selected.priority}</b></div><div><small>Due date</small><b>{selected.due_date || 'Not set'}</b></div><div><small>Approval</small><b>{selected.approval || 'Pending'}</b></div></div>
+          <div className="detail-section"><h3>Board month, due date & Drive link</h3>{role !== 'client' ? <div className="detail-edit-grid"><label>Board month<input type="month" value={editBoardMonth} onChange={e => setEditBoardMonth(e.target.value)} /></label><label>Due date<input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} /></label><label className="wide-field">Google Drive URL<input type="url" placeholder="Paste Google Drive file or folder link" value={editDriveUrl} onChange={e => setEditDriveUrl(e.target.value)} /></label><button className="primary save-details" onClick={saveItemDetails}>Save details</button></div> : <>{selected.drive_url ? <a href={selected.drive_url} target="_blank" rel="noreferrer">Open Google Drive <ExternalLink size={14} /></a> : <p className="muted">No Drive link added yet.</p>}</>}</div>
+          <div className="detail-section"><h3>Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
+          <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
+            {role === 'client' && ['Review', 'Completed'].includes(selected.stage) && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Request changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
+          </div></div></section>
+      : tab === 'Board' ? <div className="board">{stages.map(stage => { const stageItems = filtered.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>
+      : <section className="calendar-wrap panel"><div className="calendar-heading"><div><h2>{monthLabel(selectedMonth)}</h2><p className="muted">Content dates for this board month</p></div><div className="calendar-nav"><button className="iconbtn" onClick={() => changeMonth(-1)}><ChevronLeft size={17} /></button><button className="iconbtn" onClick={() => changeMonth(1)}><ChevronRight size={17} /></button></div></div><div className="calendar-grid">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <div className="calendar-weekday" key={day}>{day}</div>)}{calendarCells.map((day, index) => { const dateKey = day ? `${selectedMonth}-${String(day).padStart(2, '0')}` : null; const dayItems = dateKey ? filtered.filter(item => itemDay(item) === dateKey) : []; return <div className={`calendar-cell ${day ? '' : 'empty'}`} key={`${index}-${day || 'blank'}`}>{day && <><b>{day}</b>{dayItems.map(item => <button className={`calendar-item stage-${item.stage.toLowerCase()}`} key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }} title={item.title}>{item.title}</button>)}</>}</div>; })}</div><div className="calendar-unscheduled"><h3>Without a due date</h3>{filtered.filter(item => !itemDay(item)).length ? filtered.filter(item => !itemDay(item)).map(item => <button key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>{item.title} <span>{item.stage}</span></button>) : <p className="muted">All items in this month have dates, or there is no undated content.</p>}</div></section>}
+    </main>
+    {role !== 'client' && <button className="floating-create" onClick={() => openCreate()} aria-label="Create new content"><Plus size={21} /><span>New Content</span></button>}
+    {showCreate && <div className="modalback" onClick={() => setShowCreate(false)}><section className="modal create-modal" onClick={e => e.stopPropagation()}><button className="close" onClick={() => setShowCreate(false)} aria-label="Close"><X /></button><p className="eyebrow">REMODEL MY HOME</p><h2>Create new content</h2><p className="muted">Add a new item to your content workspace.</p><form className="create-popup" onSubmit={createItem}><label>Content title<input placeholder="Enter content title" value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} required /></label><div className="form-row"><label>Content type<select value={form.content_type} onChange={e => setForm({ ...form, content_type: e.target.value })}><option>Reel</option><option>Static Post</option><option>Carousel</option><option>Story</option><option>Ad</option><option>Long-form Video</option></select></label><label>Platform<select value={form.platform} onChange={e => setForm({ ...form, platform: e.target.value })}><option>Instagram</option><option>Facebook</option><option>Pinterest</option><option>TikTok</option><option>YouTube</option><option>Multiple</option></select></label></div><div className="form-row"><label>Priority<select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })}><option>High</option><option>Medium</option><option>Low</option></select></label><label>Starting stage<select value={form.stage} onChange={e => setForm({ ...form, stage: e.target.value })}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label></div><div className="form-row"><label>Board month<input type="month" value={form.board_month} onChange={e => setForm({ ...form, board_month: e.target.value })} required /></label><label>Due date<input type="date" value={form.due_date} onChange={e => setForm({ ...form, due_date: e.target.value })} /></label></div><label>Google Drive URL<input type="url" placeholder="Paste Google Drive video or poster link" value={form.drive_url} onChange={e => setForm({ ...form, drive_url: e.target.value })} /></label><label>Brief / Notes<textarea placeholder="Add instructions or references..." value={form.brief} onChange={e => setForm({ ...form, brief: e.target.value })} /></label><div className="form-actions"><button type="button" className="secondary" onClick={() => setShowCreate(false)}>Cancel</button><button className="primary" type="submit"><Plus size={16} /> Create content</button></div></form></section></div>}
+  </div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);
