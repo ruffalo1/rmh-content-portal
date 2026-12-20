@@ -67,7 +67,11 @@ function App() {
     if (profileResult.error) setError('Profile not found. Ask the portal admin to add your user to public.profiles.');
     else setProfile(profileResult.data);
     if (itemsResult.error) setError(itemsResult.error.message);
-    else setItems(itemsResult.data || []);
+    else {
+      const freshItems = itemsResult.data || [];
+      setItems(freshItems);
+      setSelected(current => current ? (freshItems.find(row => row.id === current.id) || current) : current);
+    }
     if (taskResult.error) setError(`Tasks are not ready yet. Run the RMH notifications/tasks SQL setup: ${taskResult.error.message}`);
     else setTasks(taskResult.data || []);
     if (notificationResult.error) setError(`Notifications are not ready yet. Run the RMH notifications/tasks SQL setup: ${notificationResult.error.message}`);
@@ -255,14 +259,10 @@ function App() {
     if (role === 'client') {
       const recipients = [...new Set([item.created_by].filter(Boolean))];
       const { data: admins } = await supabase.from('profiles').select('id').ilike('role', 'admin');
-      const { data: designers } = await supabase.from('profiles').select('id').ilike('role', 'designer');
-      const targets = [...new Set([...recipients, ...(admins || []).map(p => p.id), ...(approval === 'Changes Requested' ? (designers || []).map(p => p.id) : [])])];
+      const targets = [...new Set([...recipients, ...(admins || []).map(p => p.id)])];
       await notifyUsers(targets, item.id, `Client ${approval.toLowerCase()}`, `${item.title}${feedback ? `: ${feedback}` : ''}`, 'client_feedback');
       await supabase.from('portal_tasks').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('content_id', item.id).eq('assigned_to', session.user.id).eq('status', 'open');
-      if (approval === 'Changes Requested') {
-        const { data: designers2 } = await supabase.from('profiles').select('id').ilike('role', 'designer');
-        if (designers2?.length) await supabase.from('portal_tasks').insert(designers2.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Changes requested: ${item.title}`, description: feedback || 'Client requested changes. Please review the feedback.', task_type: 'changes', status: 'open', due_date: item.due_date || null })));
-      }
+
     }
     const decisionMessage = `${approval} — moved to ${nextStage}${feedback ? ': ' + feedback : ''}`;
     const { error: logError } = await supabase.from('activity_log').insert({
