@@ -151,11 +151,17 @@ function App() {
 
   async function decide(item, approval) {
     setError('');
-    const { error: updateError } = await supabase.from('content_items').update({ approval, client_feedback: feedback }).eq('id', item.id);
+    const nextStage = approval === 'Approved' ? 'Completed' : 'Editing';
+    const { error: updateError } = await supabase.from('content_items')
+      .update({ approval, stage: nextStage, client_feedback: feedback })
+      .eq('id', item.id);
     if (updateError) { setError(updateError.message); return; }
-    const { error: logError } = await supabase.from('activity_log').insert({ content_id: item.id, actor_id: session.user.id, event_type: 'client_decision', message: `${approval}${feedback ? ': ' + feedback : ''}` });
-    if (logError) setError(`Decision saved, but activity log could not be written: ${logError.message}`);
-    else setNotice('Your decision was submitted.');
+    const decisionMessage = `${approval} — moved to ${nextStage}${feedback ? ': ' + feedback : ''}`;
+    const { error: logError } = await supabase.from('activity_log').insert({
+      content_id: item.id, actor_id: session.user.id, event_type: 'client_decision', message: decisionMessage
+    });
+    if (logError) setError(`Decision saved and moved to ${nextStage}, but activity log could not be written: ${logError.message}`);
+    else setNotice(`${approval} — content moved to ${nextStage}.`);
     setFeedback(''); setSelected(null); await load();
   }
 
