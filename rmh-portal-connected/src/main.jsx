@@ -186,10 +186,10 @@ function App() {
     const { data: createdItem, error: insertError } = await supabase.from('content_items').insert(payload).select().single();
     if (insertError) { setError(insertError.message); return; }
     if (form.stage === 'Idea' && isGraphicContent(createdItem)) {
-      const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+      const { data: designers } = await supabase.from('profiles').select('id').ilike('role', 'designer');
       if (designers?.length) await notifyUsers(designers.map(person => person.id), createdItem.id, 'New graphic post idea', `${createdItem.title} has been added to the content board.`, 'graphic_post');
     } else if (form.stage === 'Idea' && isVideoContent(createdItem)) {
-      const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+      const { data: admins } = await supabase.from('profiles').select('id').ilike('role', 'admin');
       if (admins?.length) {
         await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: createdItem.id, title: `Video production: ${createdItem.title}`, description: 'New Reel/video idea added for Admin editing.', task_type: 'video_editing', status: 'open', due_date: createdItem.due_date || null })));
         await notifyUsers(admins.map(person => person.id), createdItem.id, 'New video idea', `${createdItem.title} is ready for your editing workflow.`, 'video');
@@ -210,11 +210,11 @@ function App() {
       setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row));
       if (selected?.id === item.id) setSelected({ ...selected, stage });
       if (stage === 'Editing' && role === 'admin' && isGraphicContent(item)) {
-        const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+        const { data: designers } = await supabase.from('profiles').select('id').ilike('role', 'designer');
         if (designers?.length) await notifyUsers(designers.map(person => person.id), item.id, 'Graphic post ready', `${item.title} is ready for design/editing.`, 'graphic_post');
       }
       if (stage === 'Editing' && role === 'admin' && isVideoContent(item)) {
-        const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+        const { data: admins } = await supabase.from('profiles').select('id').ilike('role', 'admin');
         if (admins?.length) {
           await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Video editing: ${item.title}`, description: 'Video/Reel is in Editing and assigned to Admin.', task_type: 'video_editing', status: 'open', due_date: item.due_date || null })));
           await notifyUsers(admins.map(person => person.id), item.id, 'Video ready for editing', `${item.title} is ready for your editing workflow.`, 'video');
@@ -225,11 +225,31 @@ function App() {
         if (clients?.length) await notifyUsers(clients.map(person => person.id), item.id, 'Content is now live', `${item.title} has been marked Live.`, 'live');
       }
       if (stage === 'Review' && role === 'designer') {
-        const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
-        if (admins?.length) {
-          await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Admin check: ${item.title}`, description: 'Designer submitted this item. Check quality before notifying the client.', task_type: 'admin_review', status: 'open', due_date: item.due_date || null })));
-          await notifyUsers(admins.map(person => person.id), item.id, 'New content submitted for admin review', `${item.title} is waiting for your quality check.`, 'admin_review');
+        const { data: admins, error: adminLookupError } = await supabase.from('profiles').select('id, role').ilike('role', 'admin');
+        if (adminLookupError) {
+          setError(`Could not find the admin account: ${adminLookupError.message}`);
+        } else if (!admins?.length) {
+          setError('The designer submitted this item to Review, but no profile with role "admin" was found. Check the admin role in Supabase > profiles.');
+        } else {
+          const adminIds = admins.map(person => person.id);
+          const { error: taskInsertError } = await supabase.from('portal_tasks').insert(adminIds.map(adminId => ({
+            assigned_to: adminId,
+            created_by: session.user.id,
+            content_id: item.id,
+            title: `Admin check: ${item.title}`,
+            description: 'Designer submitted this item. Check quality before notifying the client.',
+            task_type: 'admin_review',
+            status: 'open',
+            due_date: item.due_date || null
+          })));
+          if (taskInsertError) {
+            setError(`Review reached the board, but the admin task could not be created: ${taskInsertError.message}`);
+          } else {
+            await notifyUsers(adminIds, item.id, 'New content submitted for admin review', `${item.title} is waiting for your quality check.`, 'admin_review');
+            setNotice('Submitted for review. An admin review task and notification have been sent.');
+          }
         }
+        await load();
       }
     }
   }
@@ -254,13 +274,13 @@ function App() {
     if (updateError) { setError(updateError.message); return; }
     if (role === 'client') {
       const recipients = [...new Set([item.created_by].filter(Boolean))];
-      const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
-      const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+      const { data: admins } = await supabase.from('profiles').select('id').ilike('role', 'admin');
+      const { data: designers } = await supabase.from('profiles').select('id').ilike('role', 'designer');
       const targets = [...new Set([...recipients, ...(admins || []).map(p => p.id), ...(approval === 'Changes Requested' ? (designers || []).map(p => p.id) : [])])];
       await notifyUsers(targets, item.id, `Client ${approval.toLowerCase()}`, `${item.title}${feedback ? `: ${feedback}` : ''}`, 'client_feedback');
       await supabase.from('portal_tasks').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('content_id', item.id).eq('assigned_to', session.user.id).eq('status', 'open');
       if (approval === 'Changes Requested') {
-        const { data: designers2 } = await supabase.from('profiles').select('id').eq('role', 'designer');
+        const { data: designers2 } = await supabase.from('profiles').select('id').ilike('role', 'designer');
         if (designers2?.length) await supabase.from('portal_tasks').insert(designers2.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Changes requested: ${item.title}`, description: feedback || 'Client requested changes. Please review the feedback.', task_type: 'changes', status: 'open', due_date: item.due_date || null })));
       }
     }
