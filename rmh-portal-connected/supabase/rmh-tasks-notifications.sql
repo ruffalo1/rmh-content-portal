@@ -60,3 +60,63 @@ exception when duplicate_object then null; when undefined_object then null; end 
 do $$ begin
   alter publication supabase_realtime add table public.portal_tasks;
 exception when duplicate_object then null; when undefined_object then null; end $$;
+
+
+-- Reliable designer-to-admin review handoff.
+-- Runs inside the database so it does not depend on the designer being allowed
+-- to look up other profiles from the browser session.
+create or replace function public.handle_designer_review_handoff()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  admin_record record;
+  admin_count integer := 0;
+begin
+  if old.stage is distinct from new.stage
+     and new.stage = 'Review'
+     and exists (
+       select 1 from public.profiles p
+       where p.id = auth.uid() and lower(coalesce(p.role, '')) = 'designer'
+     )
+  then
+    for admin_record in
+      select p.id
+      from public.profiles p
+      where lower(coalesce(p.role, '')) = 'admin'
+    loop
+      admin_count := admin_count + 1;
+
+      insert into public.portal_tasks
+        (assigned_to, created_by, content_id, title, description, task_type, status, due_date)
+      values
+        (admin_record.id, auth.uid(), new.id,
+         'Admin check: ' || new.title,
+         'Designer submitted this item. Check quality before notifying the client.',
+         'admin_review', 'open', new.due_date);
+
+      insert into public.portal_notifications
+        (user_id, content_id, title, message, notification_type, created_by)
+      values
+        (admin_record.id, new.id,
+         'New content submitted for admin review',
+         new.title || ' is waiting for your quality check.',
+         'admin_review', auth.uid());
+    end loop;
+
+    if admin_count = 0 then
+      raise exception 'No Admin profile found. Check that an Admin user has role admin in public.profiles.';
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+drop trigger if exists designer_review_handoff on public.content_items;
+create trigger designer_review_handoff
+after update of stage on public.content_items
+for each row
+execute function public.handle_designer_review_handoff();
