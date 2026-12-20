@@ -199,3 +199,56 @@ begin
   return new;
 end;
 $function$;
+
+
+-- Reliable client-to-designer handoff for requested changes.
+-- Create the designer task and notification in the database so this works
+-- even when the client session cannot read other team members' profiles.
+create or replace function public.handle_client_changes_requested()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $function$
+begin
+  if old.approval is distinct from new.approval
+     and new.approval = 'Changes Requested'
+     and new.stage = 'Editing'
+     and exists (
+       select 1
+       from public.profiles p
+       where p.id = auth.uid()
+         and lower(coalesce(p.role, '')) = 'client'
+     )
+  then
+    insert into public.portal_tasks
+      (assigned_to, created_by, content_id, title, description, task_type, status, due_date)
+    select p.id, auth.uid(), new.id,
+           'Changes requested: ' || new.title,
+           coalesce(nullif(new.client_feedback, ''), 'Client requested changes. Please review the feedback.'),
+           'changes', 'open', new.due_date
+    from public.profiles p
+    where lower(coalesce(p.role, '')) = 'designer';
+
+    insert into public.portal_notifications
+      (user_id, content_id, title, message, notification_type, created_by)
+    select p.id, new.id,
+           'Client requested changes',
+           new.title || case
+             when coalesce(new.client_feedback, '') <> '' then ': ' || new.client_feedback
+             else ' needs updates following client review.'
+           end,
+           'client_feedback', auth.uid()
+    from public.profiles p
+    where lower(coalesce(p.role, '')) = 'designer';
+  end if;
+
+  return new;
+end;
+$function$;
+
+drop trigger if exists client_changes_designer_handoff on public.content_items;
+create trigger client_changes_designer_handoff
+after update of approval, stage on public.content_items
+for each row
+execute function public.handle_client_changes_requested();
