@@ -18,7 +18,7 @@ const monthLabel = (value) => {
   return new Date(year, month - 1, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 };
 const firstOfMonth = (value) => `${value}-01`;
-const itemDay = (item) => item.due_date || (item.scheduled_for ? item.scheduled_for.slice(0, 10) : null);
+const itemDay = (item) => item.stage === 'Live' && item.posted_at ? item.posted_at.slice(0, 10) : (item.scheduled_for ? item.scheduled_for.slice(0, 10) : item.due_date || null);
 
 function App() {
   const [session, setSession] = useState(null);
@@ -98,13 +98,15 @@ function App() {
   }, [session]);
 
   useEffect(() => {
-    if (!session || !profile || !supabase || role === 'client') return;
+    if (!session || !profile || !supabase) return;
     const channel = supabase.channel('rmh-team-presence', { config: { presence: { key: session.user.id } } });
     const sync = () => {
       const state = channel.presenceState();
       const people = Object.values(state).flat().map(member => ({
         user_id: member.user_id, display_name: member.display_name || 'Team member', role: member.role || 'member'
       }));
+      const currentUser = { user_id: session.user.id, display_name: profile.display_name || session.user.email, role };
+      if (!people.some(person => person.user_id === currentUser.user_id)) people.push(currentUser);
       const unique = [...new Map(people.map(person => [person.user_id, person])).values()];
       setOnlineMembers(unique);
     };
@@ -203,7 +205,7 @@ function App() {
 
   async function updateStage(item, stage) {
     setError('');
-    const stageUpdate = stage === 'Review' && role === 'designer' ? { stage, client_notified_at: null } : { stage };
+    const stageUpdate = stage === 'Review' && role === 'designer' ? { stage, client_notified_at: null } : (stage === 'Live' && role === 'admin' ? { stage, posted_at: new Date().toISOString() } : { stage });
     const { error: updateError } = await supabase.from('content_items').update(stageUpdate).eq('id', item.id);
     if (updateError) setError(updateError.message);
     else {
@@ -372,7 +374,7 @@ function App() {
       {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div>
         <div className="detail-grid"><div className="detail-main panel"><h2>Content details</h2><div className="detail-fields"><div><small>Board month</small><b>{monthLabel(selected.board_month || '2026-12')}</b></div><div><small>Content type</small><b>{selected.content_type}</b></div><div><small>Platform</small><b>{selected.platform}</b></div><div><small>Priority</small><b>{selected.priority}</b></div><div><small>Due date</small><b>{selected.due_date || 'Not set'}</b></div><div><small>Approval</small><b>{selected.approval || 'Pending'}</b></div></div>
           <div className="detail-section"><h3>Board month, due date & Drive link</h3>{role !== 'client' ? <div className="detail-edit-grid"><label>Board month<input type="month" value={editBoardMonth} onChange={e => setEditBoardMonth(e.target.value)} /></label><label>Due date<input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} /></label><label className="wide-field">Google Drive URL<input type="url" placeholder="Paste Google Drive file or folder link" value={editDriveUrl} onChange={e => setEditDriveUrl(e.target.value)} /></label><button className="primary save-details" onClick={saveItemDetails}>Save details</button></div> : <>{selected.drive_url ? <a href={selected.drive_url} target="_blank" rel="noreferrer">Open Google Drive <ExternalLink size={14} /></a> : <p className="muted">No Drive link added yet.</p>}</>}</div>
-          <div className="detail-section"><h3>Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
+          {role !== 'client' && <div className="detail-section"><h3>Internal Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>}{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
           <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
             {role === 'admin' && selected.stage === 'Review' && <div className="admin-notify-box"><b>{selected.client_notified_at ? 'Client has been notified' : 'Admin quality check'}</b><p>{selected.client_notified_at ? 'This item is already available in the client task center.' : 'Check the content first. Notify Client will create a review task and send an in-portal notification.'}</p>{!selected.client_notified_at && <button className="primary" onClick={() => notifyClient(selected)}><Bell size={15}/> Notify Client</button>}</div>}
             {role === 'client' && selected.stage === 'Review' && selected.client_notified_at && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Need Changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
