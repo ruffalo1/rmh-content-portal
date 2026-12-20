@@ -177,17 +177,22 @@ function App() {
     else { setNotice('Task marked complete.'); await load(); }
   }
 
+  const isGraphicContent = item => ['Static Post', 'Carousel', 'Story'].includes(item?.content_type);
+  const isVideoContent = item => ['Reel', 'Long-form Video'].includes(item?.content_type);
+
   async function createItem(event) {
     event.preventDefault(); setError('');
     const payload = { ...form, due_date: form.due_date || null, board_month: form.board_month || selectedMonth, drive_url: form.drive_url.trim() || null, created_by: session.user.id };
     const { data: createdItem, error: insertError } = await supabase.from('content_items').insert(payload).select().single();
     if (insertError) { setError(insertError.message); return; }
-    const recipientRole = form.stage === 'Idea' ? 'designer' : null;
-    if (recipientRole) {
-      const { data: people } = await supabase.from('profiles').select('id').eq('role', recipientRole);
-      if (people?.length) {
-        await supabase.from('portal_tasks').insert(people.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: createdItem.id, title: `Work on: ${createdItem.title}`, description: 'New content idea added to the board.', task_type: 'idea', status: 'open', due_date: createdItem.due_date || null })));
-        await notifyUsers(people.map(person => person.id), createdItem.id, 'New idea assigned', `${createdItem.title} has been added to the board.`, 'idea');
+    if (form.stage === 'Idea' && isGraphicContent(createdItem)) {
+      const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+      if (designers?.length) await notifyUsers(designers.map(person => person.id), createdItem.id, 'New graphic post idea', `${createdItem.title} has been added to the content board.`, 'graphic_post');
+    } else if (form.stage === 'Idea' && isVideoContent(createdItem)) {
+      const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+      if (admins?.length) {
+        await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: createdItem.id, title: `Video production: ${createdItem.title}`, description: 'New Reel/video idea added for Admin editing.', task_type: 'video_editing', status: 'open', due_date: createdItem.due_date || null })));
+        await notifyUsers(admins.map(person => person.id), createdItem.id, 'New video idea', `${createdItem.title} is ready for your editing workflow.`, 'video');
       }
     }
     setNotice('Content added successfully.'); setShowCreate(false);
@@ -204,11 +209,15 @@ function App() {
     else {
       setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row));
       if (selected?.id === item.id) setSelected({ ...selected, stage });
-      if (stage === 'Editing' && role === 'admin') {
+      if (stage === 'Editing' && role === 'admin' && isGraphicContent(item)) {
         const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
-        if (designers?.length) {
-          await supabase.from('portal_tasks').insert(designers.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Editing: ${item.title}`, description: 'Admin moved this content into Editing. Please work on the latest brief and feedback.', task_type: 'editing', status: 'open', due_date: item.due_date || null })));
-          await notifyUsers(designers.map(person => person.id), item.id, 'New editing task', `${item.title} is ready for editing.`, 'editing');
+        if (designers?.length) await notifyUsers(designers.map(person => person.id), item.id, 'Graphic post ready', `${item.title} is ready for design/editing.`, 'graphic_post');
+      }
+      if (stage === 'Editing' && role === 'admin' && isVideoContent(item)) {
+        const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+        if (admins?.length) {
+          await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Video editing: ${item.title}`, description: 'Video/Reel is in Editing and assigned to Admin.', task_type: 'video_editing', status: 'open', due_date: item.due_date || null })));
+          await notifyUsers(admins.map(person => person.id), item.id, 'Video ready for editing', `${item.title} is ready for your editing workflow.`, 'video');
         }
       }
       if (stage === 'Live' && role === 'admin') {
