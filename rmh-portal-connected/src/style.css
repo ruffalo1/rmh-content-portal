@@ -197,3 +197,30 @@ nav button.active, .primary, .floating-create { background: var(--blue) !importa
   .detail-edit-grid { grid-template-columns:1fr; }
   .detail-edit-grid .wide-field { grid-column:auto; }
 }
+
+
+/* Overview / Graphics / Reels dashboard views */
+.content-type-tabs { display:flex; align-items:center; gap:8px; margin:0 0 18px; padding:6px; width:fit-content; max-width:100%; border:1px solid rgba(192,195,195,.72); border-radius:14px; background:rgba(255,255,255,.62); }
+.content-type-tabs button { min-width:112px; padding:10px 18px; border:1px solid transparent; border-radius:10px; background:transparent; color:#626775; font-size:12px; font-weight:800; transition:all .18s ease; }
+.content-type-tabs button:hover { transform:translateY(-1px); }
+.content-type-tabs .overview-tab.active { background:#2F5D8A; color:#fff; box-shadow:0 5px 14px rgba(47,93,138,.2); }
+.content-type-tabs .graphics-tab.active { background:#7656A5; color:#fff; box-shadow:0 5px 14px rgba(118,86,165,.2); }
+.content-type-tabs .reels-tab.active { background:#C46B3C; color:#fff; box-shadow:0 5px 14px rgba(196,107,60,.2); }
+.stage-summary { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px; margin-bottom:22px; }
+.stage-summary-card { display:flex; flex-direction:column; gap:7px; min-width:0; padding:14px 15px; border:1px solid transparent; border-radius:14px; }
+.stage-summary-card small { font-size:10px; font-weight:700; }
+.stage-summary-card strong { font-size:25px; line-height:1; }
+.stage-summary-idea { color:#66518d; background:#eee9f7; border-color:#d9cfee; }
+.stage-summary-editing { color:#2f5d8a; background:#e8f0f8; border-color:#cbdced; }
+.stage-summary-review { color:#95651c; background:#fbf1dc; border-color:#efdfb7; }
+.stage-summary-completed { color:#34734e; background:#e6f2e9; border-color:#c8e2ce; }
+.stage-summary-scheduled { color:#315c83; background:#e8f0f8; border-color:#cbdced; }
+.stage-summary-live { color:#176c54; background:#e3f2ec; border-color:#c3e2d4; }
+@media (max-width:1050px) { .stage-summary { grid-template-columns:repeat(3,minmax(0,1fr)); } }
+@media (max-width:700px) {
+  .content-type-tabs { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; gap:5px; }
+  .content-type-tabs button { min-width:0; padding:10px 6px; font-size:11px; }
+  .stage-summary { grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+  .stage-summary-card { padding:11px; }
+  .stage-summary-card strong { font-size:22px; }
+}
