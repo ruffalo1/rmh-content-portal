@@ -4,11 +4,14 @@ import { supabase, isConfigured } from './supabase';
 import {
   LayoutDashboard, CalendarDays, LogOut, Plus, Search, Check, X,
   MessageSquare, RefreshCw, ArrowLeft, ExternalLink, ChevronLeft,
-  ChevronRight, GripVertical, Users, Link2
+  ChevronRight, GripVertical, Users, Link2, Layers3, Clapperboard, Lightbulb,
+  PencilRuler, MessageCircle, CheckCircle2, CalendarCheck, Radio, Sparkles,
+  Activity, Clock3
 } from 'lucide-react';
 import './style.css';
 
 const stages = ['Idea', 'Editing', 'Review', 'Completed', 'Scheduled', 'Live'];
+const stageIcons = { Idea: Lightbulb, Editing: PencilRuler, Review: MessageCircle, Completed: CheckCircle2, Scheduled: CalendarCheck, Live: Radio };
 const monthLabel = (value) => {
   if (!value) return 'December 2026';
   const [year, month] = value.split('-').map(Number);
@@ -27,7 +30,6 @@ function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [tab, setTab] = useState('Board');
-  const [contentView, setContentView] = useState('Overview');
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(null);
   const [feedback, setFeedback] = useState('');
@@ -168,12 +170,12 @@ function App() {
 
   const monthItems = useMemo(() => items.filter(item => (item.board_month || '2026-12') === selectedMonth), [items, selectedMonth]);
   const filtered = useMemo(() => monthItems.filter(item => `${item.title} ${item.code || ''} ${item.brief || ''}`.toLowerCase().includes(query.toLowerCase())), [monthItems, query]);
-  const visibleItems = useMemo(() => {
-    if (contentView === 'Graphics') return filtered.filter(item => ['Static Post', 'Carousel', 'Story'].includes(item.content_type));
-    if (contentView === 'Reels') return filtered.filter(item => item.content_type === 'Reel');
-    return filtered;
-  }, [filtered, contentView]);
-  const stageCounts = useMemo(() => Object.fromEntries(stages.map(stage => [stage, visibleItems.filter(item => item.stage === stage).length])), [visibleItems]);
+  const visibleItems = filtered;
+  const graphicItems = useMemo(() => monthItems.filter(item => ['Static Post', 'Carousel', 'Story'].includes(item.content_type)), [monthItems]);
+  const reelItems = useMemo(() => monthItems.filter(item => item.content_type === 'Reel'), [monthItems]);
+  const countStages = (list) => Object.fromEntries(stages.map(stage => [stage, list.filter(item => item.stage === stage).length]));
+  const graphicStageCounts = useMemo(() => countStages(graphicItems), [graphicItems]);
+  const reelStageCounts = useMemo(() => countStages(reelItems), [reelItems]);
   const monthDate = new Date(Number(selectedMonth.slice(0, 4)), Number(selectedMonth.slice(5, 7)) - 1, 1);
   const calendarCells = useMemo(() => {
     const year = Number(selectedMonth.slice(0, 4)); const month = Number(selectedMonth.slice(5, 7)) - 1;
@@ -214,20 +216,27 @@ function App() {
       {error && <div className="alert error">{error}</div>}{notice && <div className="alert">{notice}</div>}
 
       {!selected && tab === 'Board' && <>
-        <div className="content-type-tabs" role="tablist" aria-label="Content type views">
-          <button className={contentView === 'Overview' ? 'active overview-tab' : 'overview-tab'} onClick={() => setContentView('Overview')}>Overview</button>
-          <button className={contentView === 'Graphics' ? 'active graphics-tab' : 'graphics-tab'} onClick={() => setContentView('Graphics')}>Graphics</button>
-          <button className={contentView === 'Reels' ? 'active reels-tab' : 'reels-tab'} onClick={() => setContentView('Reels')}>Reels</button>
+        <div className="stats">
+          <div className="stat-card stat-total"><span className="stat-icon"><Layers3 size={19} /></span><small>Month content</small><strong>{monthItems.length}</strong><em>All planned content</em></div>
+          <div className="stat-card stat-production"><span className="stat-icon"><Activity size={19} /></span><small>In production</small><strong>{monthItems.filter(item => ['Editing', 'Review'].includes(item.stage)).length}</strong><em>Editing or in review</em></div>
+          <div className="stat-card stat-approval"><span className="stat-icon"><Clock3 size={19} /></span><small>Awaiting approval</small><strong>{monthItems.filter(item => item.stage === 'Review' && item.approval === 'Pending').length}</strong><em>Needs a decision</em></div>
+          <div className="stat-card stat-complete"><span className="stat-icon"><CheckCircle2 size={19} /></span><small>Completed / Live</small><strong>{monthItems.filter(item => ['Completed', 'Live'].includes(item.stage)).length}</strong><em>Finished content</em></div>
         </div>
-        {contentView === 'Overview' ? <div className="stats">
-          <div><small>Month content</small><strong>{monthItems.length}</strong></div>
-          <div><small>In production</small><strong>{monthItems.filter(item => ['Editing', 'Review'].includes(item.stage)).length}</strong></div>
-          <div><small>Awaiting approval</small><strong>{monthItems.filter(item => item.stage === 'Review' && item.approval === 'Pending').length}</strong></div>
-          <div><small>Completed / Live</small><strong>{monthItems.filter(item => ['Completed', 'Live'].includes(item.stage)).length}</strong></div>
-        </div> : <div className="stage-summary">
-          {stages.map(stage => <div className={`stage-summary-card stage-summary-${stage.toLowerCase()}`} key={stage}><small>{stage}</small><strong>{stageCounts[stage]}</strong></div>)}
-        </div>}
-        <div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><span>{visibleItems.length} items</span></div>
+        <div className="type-stat-grid">
+          <section className="type-stat-panel graphics-panel">
+            <div className="type-stat-heading"><span className="type-stat-icon"><Layers3 size={18} /></span><div><h2>Graphics stats</h2><p>{graphicItems.length} graphics in this month</p></div><span className="type-total">{graphicItems.length}</span></div>
+            <div className="type-stage-grid">
+              {stages.map(stage => <div className={`type-stage type-${stage.toLowerCase()}`} key={stage}><span>{stage}</span><b>{graphicStageCounts[stage]}</b></div>)}
+            </div>
+          </section>
+          <section className="type-stat-panel reels-panel">
+            <div className="type-stat-heading"><span className="type-stat-icon"><Clapperboard size={18} /></span><div><h2>Reels stats</h2><p>{reelItems.length} reels in this month</p></div><span className="type-total">{reelItems.length}</span></div>
+            <div className="type-stage-grid">
+              {stages.map(stage => <div className={`type-stage type-${stage.toLowerCase()}`} key={stage}><span>{stage}</span><b>{reelStageCounts[stage]}</b></div>)}
+            </div>
+          </section>
+        </div>
+        <div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><span>{visibleItems.length} items shown</span></div>
       </>}
 
       {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div>
@@ -237,7 +246,7 @@ function App() {
           <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
             {(role === 'client' || role === 'admin') && ['Review', 'Completed'].includes(selected.stage) && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Need Changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
           </div></div></section>
-      : tab === 'Board' ? <div className="board">{stages.map(stage => { const stageItems = visibleItems.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>
+      : tab === 'Board' ? <div className="board">{stages.map(stage => { const stageItems = visibleItems.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b><span className={`column-stage-icon stage-${stage.toLowerCase()}`}>{React.createElement(stageIcons[stage], { size: 14 })}</span>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>
       : <section className="calendar-wrap panel"><div className="calendar-heading"><div><h2>{monthLabel(selectedMonth)}</h2><p className="muted">Content dates for this board month</p></div><div className="calendar-nav"><button className="iconbtn" onClick={() => changeMonth(-1)}><ChevronLeft size={17} /></button><button className="iconbtn" onClick={() => changeMonth(1)}><ChevronRight size={17} /></button></div></div><div className="calendar-grid">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <div className="calendar-weekday" key={day}>{day}</div>)}{calendarCells.map((day, index) => { const dateKey = day ? `${selectedMonth}-${String(day).padStart(2, '0')}` : null; const dayItems = dateKey ? filtered.filter(item => itemDay(item) === dateKey) : []; return <div className={`calendar-cell ${day ? '' : 'empty'}`} key={`${index}-${day || 'blank'}`}>{day && <><b>{day}</b>{dayItems.map(item => <button className={`calendar-item stage-${item.stage.toLowerCase()}`} key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }} title={item.title}>{item.title}</button>)}</>}</div>; })}</div><div className="calendar-unscheduled"><h3>Without a due date</h3>{filtered.filter(item => !itemDay(item)).length ? filtered.filter(item => !itemDay(item)).map(item => <button key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>{item.title} <span>{item.stage}</span></button>) : <p className="muted">All items in this month have dates, or there is no undated content.</p>}</div></section>}
     </main>
     {role !== 'client' && <button className="floating-create" onClick={() => openCreate()} aria-label="Create new content"><Plus size={21} /><span>New Content</span></button>}
