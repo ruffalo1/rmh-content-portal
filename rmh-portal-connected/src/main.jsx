@@ -6,7 +6,7 @@ import {
   MessageSquare, RefreshCw, ArrowLeft, ExternalLink, ChevronLeft,
   ChevronRight, GripVertical, Users, Link2, Layers3, Clapperboard, Lightbulb,
   PencilRuler, MessageCircle, CheckCircle2, CalendarCheck, Radio, Sparkles,
-  Activity, Clock3
+  Activity, Clock3, Bell, ClipboardList, CheckCheck, ChevronDown
 } from 'lucide-react';
 import './style.css';
 
@@ -37,6 +37,9 @@ function App() {
   const [selectedMonth, setSelectedMonth] = useState('2026-12');
   const [draggedId, setDraggedId] = useState(null);
   const [onlineMembers, setOnlineMembers] = useState([]);
+  const [tasks, setTasks] = useState([]);
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifications, setShowNotifications] = useState(false);
   const [editBoardMonth, setEditBoardMonth] = useState('2026-12');
   const [editDriveUrl, setEditDriveUrl] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
@@ -55,14 +58,20 @@ function App() {
       .update({ stage: 'Editing' }).in('stage', ['Scripting', 'Shooting']);
     if (moveError) setError(`Could not move older items to Editing: ${moveError.message}`);
 
-    const [profileResult, itemsResult] = await Promise.all([
+    const [profileResult, itemsResult, taskResult, notificationResult] = await Promise.all([
       supabase.from('profiles').select('*').eq('id', session.user.id).single(),
-      supabase.from('content_items').select('*').order('created_at', { ascending: false })
+      supabase.from('content_items').select('*').order('created_at', { ascending: false }),
+      supabase.from('portal_tasks').select('*').order('created_at', { ascending: false }),
+      supabase.from('portal_notifications').select('*').order('created_at', { ascending: false }).limit(60)
     ]);
     if (profileResult.error) setError('Profile not found. Ask the portal admin to add your user to public.profiles.');
     else setProfile(profileResult.data);
     if (itemsResult.error) setError(itemsResult.error.message);
     else setItems(itemsResult.data || []);
+    if (taskResult.error) setError(`Tasks are not ready yet. Run the RMH notifications/tasks SQL setup: ${taskResult.error.message}`);
+    else setTasks(taskResult.data || []);
+    if (notificationResult.error) setError(`Notifications are not ready yet. Run the RMH notifications/tasks SQL setup: ${notificationResult.error.message}`);
+    else setNotifications(notificationResult.data || []);
     setLoading(false);
   }
 
@@ -82,6 +91,8 @@ function App() {
     if (!session || !supabase) return;
     const channel = supabase.channel('rmh-live-board')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'content_items' }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_tasks' }, () => load())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'portal_notifications' }, () => load())
       .subscribe();
     return () => supabase.removeChannel(channel);
   }, [session]);
@@ -123,11 +134,61 @@ function App() {
   }
   async function signOut() { await supabase.auth.signOut(); setSession(null); }
 
+  async function notifyUsers(userIds, contentId, title, message, type) {
+    if (!userIds?.length) return;
+    const rows = userIds.map(user_id => ({ user_id, content_id: contentId || null, title, message, notification_type: type, created_by: session.user.id }));
+    const { error: notifyError } = await supabase.from('portal_notifications').insert(rows);
+    if (notifyError) setError(`Saved, but notification could not be sent: ${notifyError.message}`);
+  }
+
+  async function notifyClient(item) {
+    if (role !== 'admin' || item.client_notified_at) return;
+    setError('');
+    const { data: clients, error: peopleError } = await supabase.from('profiles').select('id').eq('role', 'client');
+    if (peopleError) { setError(peopleError.message); return; }
+    if (!clients?.length) { setError('No client account is set up yet. Add a client profile first.'); return; }
+    const taskRows = clients.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Review: ${item.title}`, description: 'Please review this content and approve it or request changes.', task_type: 'client_review', status: 'open', due_date: item.due_date || null }));
+    const { error: taskError } = await supabase.from('portal_tasks').insert(taskRows);
+    if (taskError) { setError(taskError.message); return; }
+    const { error: updateError } = await supabase.from('content_items').update({ client_notified_at: new Date().toISOString() }).eq('id', item.id).is('client_notified_at', null);
+    if (updateError) { setError(updateError.message); return; }
+    await notifyUsers(clients.map(person => person.id), item.id, 'Content ready for review', `${item.title} is ready for your approval.`, 'review');
+    await notifyUsers([session.user.id], item.id, 'Client notified', `The client has been notified about ${item.title}.`, 'sent');
+    setNotice('Client notified. A review task has been added to their My Tasks page.');
+    await load();
+  }
+
+  async function markNotificationRead(notification) {
+    const { error: updateError } = await supabase.from('portal_notifications').update({ read_at: new Date().toISOString() }).eq('id', notification.id);
+    if (updateError) setError(updateError.message);
+    else setNotifications(current => current.map(row => row.id === notification.id ? { ...row, read_at: new Date().toISOString() } : row));
+  }
+
+  async function markAllRead() {
+    const { error: updateError } = await supabase.from('portal_notifications').update({ read_at: new Date().toISOString() }).eq('user_id', session.user.id).is('read_at', null);
+    if (updateError) setError(updateError.message);
+    else setNotifications(current => current.map(row => ({ ...row, read_at: row.read_at || new Date().toISOString() })));
+  }
+
+  async function completeTask(task) {
+    const { error: updateError } = await supabase.from('portal_tasks').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('id', task.id);
+    if (updateError) setError(updateError.message);
+    else { setNotice('Task marked complete.'); await load(); }
+  }
+
   async function createItem(event) {
     event.preventDefault(); setError('');
     const payload = { ...form, due_date: form.due_date || null, board_month: form.board_month || selectedMonth, drive_url: form.drive_url.trim() || null, created_by: session.user.id };
-    const { error: insertError } = await supabase.from('content_items').insert(payload);
+    const { data: createdItem, error: insertError } = await supabase.from('content_items').insert(payload).select().single();
     if (insertError) { setError(insertError.message); return; }
+    const recipientRole = form.stage === 'Idea' ? 'designer' : null;
+    if (recipientRole) {
+      const { data: people } = await supabase.from('profiles').select('id').eq('role', recipientRole);
+      if (people?.length) {
+        await supabase.from('portal_tasks').insert(people.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: createdItem.id, title: `Work on: ${createdItem.title}`, description: 'New content idea added to the board.', task_type: 'idea', status: 'open', due_date: createdItem.due_date || null })));
+        await notifyUsers(people.map(person => person.id), createdItem.id, 'New idea assigned', `${createdItem.title} has been added to the board.`, 'idea');
+      }
+    }
     setNotice('Content added successfully.'); setShowCreate(false);
     setSelectedMonth(form.board_month || selectedMonth);
     setForm({ title: '', content_type: 'Reel', platform: 'Instagram', priority: 'Medium', stage: 'Idea', due_date: '', board_month: selectedMonth, drive_url: '', brief: '' });
@@ -138,7 +199,17 @@ function App() {
     setError('');
     const { error: updateError } = await supabase.from('content_items').update({ stage }).eq('id', item.id);
     if (updateError) setError(updateError.message);
-    else { setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row)); if (selected?.id === item.id) setSelected({ ...selected, stage }); }
+    else {
+      setItems(current => current.map(row => row.id === item.id ? { ...row, stage } : row));
+      if (selected?.id === item.id) setSelected({ ...selected, stage });
+      if (stage === 'Review' && role === 'designer') {
+        const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+        if (admins?.length) {
+          await supabase.from('portal_tasks').insert(admins.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Admin check: ${item.title}`, description: 'Designer submitted this item. Check quality before notifying the client.', task_type: 'admin_review', status: 'open', due_date: item.due_date || null })));
+          await notifyUsers(admins.map(person => person.id), item.id, 'New content submitted for admin review', `${item.title} is waiting for your quality check.`, 'admin_review');
+        }
+      }
+    }
   }
 
   async function saveItemDetails() {
@@ -159,6 +230,18 @@ function App() {
       .update({ approval, stage: nextStage, client_feedback: feedback })
       .eq('id', item.id);
     if (updateError) { setError(updateError.message); return; }
+    if (role === 'client') {
+      const recipients = [...new Set([item.created_by].filter(Boolean))];
+      const { data: admins } = await supabase.from('profiles').select('id').eq('role', 'admin');
+      const { data: designers } = await supabase.from('profiles').select('id').eq('role', 'designer');
+      const targets = [...new Set([...recipients, ...(admins || []).map(p => p.id), ...(approval === 'Changes Requested' ? (designers || []).map(p => p.id) : [])])];
+      await notifyUsers(targets, item.id, `Client ${approval.toLowerCase()}`, `${item.title}${feedback ? `: ${feedback}` : ''}`, 'client_feedback');
+      await supabase.from('portal_tasks').update({ status: 'completed', completed_at: new Date().toISOString() }).eq('content_id', item.id).eq('assigned_to', session.user.id).eq('status', 'open');
+      if (approval === 'Changes Requested') {
+        const { data: designers2 } = await supabase.from('profiles').select('id').eq('role', 'designer');
+        if (designers2?.length) await supabase.from('portal_tasks').insert(designers2.map(person => ({ assigned_to: person.id, created_by: session.user.id, content_id: item.id, title: `Changes requested: ${item.title}`, description: feedback || 'Client requested changes. Please review the feedback.', task_type: 'changes', status: 'open', due_date: item.due_date || null })));
+      }
+    }
     const decisionMessage = `${approval} — moved to ${nextStage}${feedback ? ': ' + feedback : ''}`;
     const { error: logError } = await supabase.from('activity_log').insert({
       content_id: item.id, actor_id: session.user.id, event_type: 'client_decision', message: decisionMessage
@@ -168,7 +251,10 @@ function App() {
     setFeedback(''); setSelected(null); await load();
   }
 
-  const monthItems = useMemo(() => items.filter(item => (item.board_month || '2026-12') === selectedMonth), [items, selectedMonth]);
+  const visibleRoleItems = useMemo(() => role === 'client' ? items.filter(item => item.stage !== 'Review' || item.client_notified_at) : items, [items, role]);
+  const monthItems = useMemo(() => visibleRoleItems.filter(item => (item.board_month || '2026-12') === selectedMonth), [visibleRoleItems, selectedMonth]);
+  const openTasks = useMemo(() => tasks.filter(task => task.status === 'open'), [tasks]);
+  const unreadCount = notifications.filter(item => !item.read_at).length;
   const filtered = useMemo(() => monthItems.filter(item => `${item.title} ${item.code || ''} ${item.brief || ''}`.toLowerCase().includes(query.toLowerCase())), [monthItems, query]);
   const visibleItems = filtered;
   const graphicItems = useMemo(() => monthItems.filter(item => ['Static Post', 'Carousel', 'Story'].includes(item.content_type)), [monthItems]);
@@ -205,14 +291,15 @@ function App() {
       <nav>
         <button className={tab === 'Board' ? 'active' : ''} onClick={() => { setTab('Board'); setSelected(null); }}><LayoutDashboard size={17} /> Content board</button>
         <button className={tab === 'Calendar' ? 'active' : ''} onClick={() => { setTab('Calendar'); setSelected(null); }}><CalendarDays size={17} /> Calendar</button>
+        <button className={tab === 'Tasks' ? 'active' : ''} onClick={() => { setTab('Tasks'); setSelected(null); }}><ClipboardList size={17} /> My Tasks {openTasks.length > 0 && <span className="nav-count">{openTasks.length}</span>}</button>
       </nav>
       {role !== 'client' && <div className="presence-panel"><div className="presence-title"><Users size={14} /> Team online <b>{onlineMembers.length}</b></div>{onlineMembers.length ? onlineMembers.map(person => <div className="presence-person" key={person.user_id}><i /> <span>{person.display_name}</span><small>{person.user_id === session.user.id ? 'You' : person.role}</small></div>) : <p>Connecting to team status…</p>}</div>}
       <div className="sidebottom"><div className="avatar">{profile?.display_name?.[0] || 'R'}</div><div className="profile-copy"><b>{profile?.display_name || session.user.email}</b><small>{role || 'Member'}</small></div><button className="iconbtn" onClick={signOut} aria-label="Sign out" title="Sign out"><LogOut size={17} /></button></div>
     </aside>
 
     <main className="main">
-      <header><div><p className="eyebrow">REMODEL MY HOME / WORKSPACE</p><h1>{tab === 'Board' ? 'Content board' : 'Publishing calendar'}</h1></div><div className="header-actions"><span className="role">{role || 'Member'}</span><button className="iconbtn" onClick={load} aria-label="Refresh content" title="Refresh"><RefreshCw size={17} /></button></div></header>
-      {!selected && <div className="monthbar"><div><small>BOARD MONTH</small><strong>{monthLabel(selectedMonth)}</strong><span>Showing content assigned to this month</span></div><div className="month-controls"><button className="iconbtn" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft size={17} /></button><input type="month" value={selectedMonth} onChange={e => e.target.value && setSelectedMonth(e.target.value)} aria-label="Select board month" /><button className="iconbtn" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight size={17} /></button></div></div>}
+      <header><div><p className="eyebrow">REMODEL MY HOME / WORKSPACE</p><h1>{tab === 'Board' ? 'Content board' : tab === 'Calendar' ? 'Publishing calendar' : 'My Tasks'}</h1></div><div className="header-actions"><span className="role">{role || 'Member'}</span><div className="notification-wrap"><button className="iconbtn notification-trigger" onClick={() => setShowNotifications(v => !v)} aria-label="Notifications" title="Notifications"><Bell size={18}/>{unreadCount > 0 && <i>{unreadCount > 9 ? '9+' : unreadCount}</i>}</button>{showNotifications && <div className="notification-popover"><div className="notification-head"><b>Notifications</b><button onClick={markAllRead}>Mark all read</button></div>{notifications.length ? notifications.slice(0,12).map(n => <button className={`notification-row ${!n.read_at ? 'unread' : ''}`} key={n.id} onClick={async () => { await markNotificationRead(n); setShowNotifications(false); const item = items.find(row => row.id === n.content_id); if (item) { setSelected(item); setTab('Board'); setFeedback(item.client_feedback || ''); } }}><span className="notification-dot"/><span><b>{n.title}</b><small>{n.message}</small><em>{new Date(n.created_at).toLocaleString()}</em></span></button>) : <p className="empty-state">You're all caught up.</p>}</div>}</div><button className="iconbtn" onClick={load} aria-label="Refresh content" title="Refresh"><RefreshCw size={17} /></button></div></header>
+      {!selected && tab !== 'Tasks' && <div className="monthbar"><div><small>BOARD MONTH</small><strong>{monthLabel(selectedMonth)}</strong><span>Showing content assigned to this month</span></div><div className="month-controls"><button className="iconbtn" onClick={() => changeMonth(-1)} aria-label="Previous month"><ChevronLeft size={17} /></button><input type="month" value={selectedMonth} onChange={e => e.target.value && setSelectedMonth(e.target.value)} aria-label="Select board month" /><button className="iconbtn" onClick={() => changeMonth(1)} aria-label="Next month"><ChevronRight size={17} /></button></div></div>}
       {error && <div className="alert error">{error}</div>}{notice && <div className="alert">{notice}</div>}
 
       {!selected && tab === 'Board' && <>
@@ -244,8 +331,10 @@ function App() {
           <div className="detail-section"><h3>Board month, due date & Drive link</h3>{role !== 'client' ? <div className="detail-edit-grid"><label>Board month<input type="month" value={editBoardMonth} onChange={e => setEditBoardMonth(e.target.value)} /></label><label>Due date<input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} /></label><label className="wide-field">Google Drive URL<input type="url" placeholder="Paste Google Drive file or folder link" value={editDriveUrl} onChange={e => setEditDriveUrl(e.target.value)} /></label><button className="primary save-details" onClick={saveItemDetails}>Save details</button></div> : <>{selected.drive_url ? <a href={selected.drive_url} target="_blank" rel="noreferrer">Open Google Drive <ExternalLink size={14} /></a> : <p className="muted">No Drive link added yet.</p>}</>}</div>
           <div className="detail-section"><h3>Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
           <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
-            {(role === 'client' || role === 'admin') && ['Review', 'Completed'].includes(selected.stage) && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Need Changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
+            {role === 'admin' && selected.stage === 'Review' && <div className="admin-notify-box"><b>{selected.client_notified_at ? 'Client has been notified' : 'Admin quality check'}</b><p>{selected.client_notified_at ? 'This item is already available in the client task center.' : 'Check the content first. Notify Client will create a review task and send an in-portal notification.'}</p>{!selected.client_notified_at && <button className="primary" onClick={() => notifyClient(selected)}><Bell size={15}/> Notify Client</button>}</div>}
+            {role === 'client' && selected.stage === 'Review' && selected.client_notified_at && <><label className="feedback-label">Feedback<textarea value={feedback} onChange={e => setFeedback(e.target.value)} placeholder="Tell the team what works or needs changing." /></label><div className="decision"><button className="primary" onClick={() => decide(selected, 'Approved')}><Check size={16} /> Approve</button><button className="secondary" onClick={() => decide(selected, 'Changes Requested')}><MessageSquare size={16} /> Need Changes</button><button className="danger" onClick={() => decide(selected, 'Rejected')}><X size={16} /> Reject</button></div></>}
           </div></div></section>
+      : tab === 'Tasks' ? <section className="tasks-page"><div className="tasks-intro"><div><h2>Your work, in one place.</h2><p className="muted">Tasks assigned to your account, with links back to the content.</p></div><span className="task-total">{openTasks.length} open</span></div>{openTasks.length ? <div className="task-list">{openTasks.map(task => { const linkedItem = items.find(item => item.id === task.content_id); return <article className="task-card" key={task.id}><div className="task-card-icon"><ClipboardList size={19}/></div><div className="task-card-copy"><div className="task-card-top"><b>{task.title}</b><span className={`task-kind ${task.task_type}`}>{String(task.task_type || 'task').replaceAll('_',' ')}</span></div><p>{task.description || 'No additional instructions.'}</p><small>{linkedItem ? `${linkedItem.content_type} · ${linkedItem.stage}` : 'Workspace task'}{task.due_date ? ` · Due ${task.due_date}` : ''}</small></div><div className="task-actions">{linkedItem && <button className="secondary" onClick={() => { setSelected(linkedItem); setFeedback(linkedItem.client_feedback || ''); setTab('Board'); }}>Open content</button>}{role !== 'client' && <button className="primary" onClick={() => completeTask(task)}><CheckCheck size={15}/> Complete</button>}</div></article>; })}</div> : <div className="empty-tasks"><ClipboardList size={34}/><h3>You're all caught up.</h3><p>No open tasks assigned to you right now.</p></div>}</section>
       : tab === 'Board' ? <div className="board">{stages.map(stage => { const stageItems = visibleItems.filter(item => item.stage === stage); return <section className={`column ${draggedId ? 'drag-active' : ''}`} key={stage} onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); const item = items.find(row => row.id === draggedId); if (item && item.stage !== stage) updateStage(item, stage); setDraggedId(null); }}><div className="colhead"><b><span className={`column-stage-icon stage-${stage.toLowerCase()}`}>{React.createElement(stageIcons[stage], { size: 14 })}</span>{stage}</b><div className="column-tools"><span>{stageItems.length}</span>{role !== 'client' && <button className="column-add" title={`Add content to ${stage}`} onClick={() => openCreate(stage)}><Plus size={15} /></button>}</div></div>{stageItems.map(item => <article className={`item ${draggedId === item.id ? 'is-dragging' : ''}`} key={item.id} draggable={role !== 'client'} onDragStart={() => setDraggedId(item.id)} onDragEnd={() => setDraggedId(null)}><div className="itemtop"><span className="type">{item.content_type}</span><span className={`priority ${(item.priority || 'medium').toLowerCase()}`}>{item.priority}</span></div><h3>{item.title}</h3>{item.drive_url ? <div className="card-drive">{driveLink(item)}</div> : <div className="file-name">No Drive link added</div>}<div className="item-status-line"><span className={`status-pill stage-${item.stage.toLowerCase()}`}>{item.stage}</span><span className={`approval ${(item.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{item.approval || 'Pending'}</span></div>{item.due_date && <small className="due-label">Due {item.due_date}</small>}<div className="itemfoot"><button className="details-button" onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>View details <ArrowLeft size={14} /></button></div>{role !== 'client' && <div className="drag-hint"><GripVertical size={12} /> Drag to move</div>}</article>)}</section>; })}</div>
       : <section className="calendar-wrap panel"><div className="calendar-heading"><div><h2>{monthLabel(selectedMonth)}</h2><p className="muted">Content dates for this board month</p></div><div className="calendar-nav"><button className="iconbtn" onClick={() => changeMonth(-1)}><ChevronLeft size={17} /></button><button className="iconbtn" onClick={() => changeMonth(1)}><ChevronRight size={17} /></button></div></div><div className="calendar-grid">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => <div className="calendar-weekday" key={day}>{day}</div>)}{calendarCells.map((day, index) => { const dateKey = day ? `${selectedMonth}-${String(day).padStart(2, '0')}` : null; const dayItems = dateKey ? filtered.filter(item => itemDay(item) === dateKey) : []; return <div className={`calendar-cell ${day ? '' : 'empty'}`} key={`${index}-${day || 'blank'}`}>{day && <><b>{day}</b>{dayItems.map(item => <button className={`calendar-item stage-${item.stage.toLowerCase()}`} key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }} title={item.title}>{item.title}</button>)}</>}</div>; })}</div><div className="calendar-unscheduled"><h3>Without a due date</h3>{filtered.filter(item => !itemDay(item)).length ? filtered.filter(item => !itemDay(item)).map(item => <button key={item.id} onClick={() => { setSelected(item); setFeedback(item.client_feedback || ''); }}>{item.title} <span>{item.stage}</span></button>) : <p className="muted">All items in this month have dates, or there is no undated content.</p>}</div></section>}
     </main>
