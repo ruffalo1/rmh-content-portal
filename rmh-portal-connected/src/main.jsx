@@ -48,7 +48,7 @@ function App() {
     stage: 'Idea', due_date: '', board_month: '2026-12', drive_url: '', brief: ''
   });
 
-  const role = profile?.role;
+  const role = (profile?.role || '').toLowerCase();
 
   async function load() {
     if (!supabase || !session?.user) return;
@@ -137,10 +137,11 @@ function App() {
   async function signOut() { await supabase.auth.signOut(); setSession(null); }
 
   async function notifyUsers(userIds, contentId, title, message, type) {
-    if (!userIds?.length) return;
+    if (!userIds?.length) return null;
     const rows = userIds.map(user_id => ({ user_id, content_id: contentId || null, title, message, notification_type: type, created_by: session.user.id }));
     const { error: notifyError } = await supabase.from('portal_notifications').insert(rows);
     if (notifyError) setError(`Saved, but notification could not be sent: ${notifyError.message}`);
+    return notifyError || null;
   }
 
   async function notifyClient(item) {
@@ -227,11 +228,12 @@ function App() {
         if (clients?.length) await notifyUsers(clients.map(person => person.id), item.id, 'Content is now live', `${item.title} has been marked Live.`, 'live');
       }
       if (stage === 'Review' && role === 'designer') {
-        const { data: admins, error: adminLookupError } = await supabase.from('profiles').select('id, role').ilike('role', 'admin');
+        const failures = [];
+        const { data: admins, error: adminLookupError } = await supabase.from('profiles').select('id').ilike('role', 'admin');
         if (adminLookupError) {
-          setError(`Could not find the admin account: ${adminLookupError.message}`);
+          failures.push(`Admin lookup failed: ${adminLookupError.message}`);
         } else if (!admins?.length) {
-          setError('The designer submitted this item to Review, but no profile with role "admin" was found. Check the admin role in Supabase > profiles.');
+          failures.push('No Admin profile found. Check that the admin profile role is exactly admin.');
         } else {
           const adminIds = admins.map(person => person.id);
           const { error: taskInsertError } = await supabase.from('portal_tasks').insert(adminIds.map(adminId => ({
@@ -244,14 +246,24 @@ function App() {
             status: 'open',
             due_date: item.due_date || null
           })));
-          if (taskInsertError) {
-            setError(`Review reached the board, but the admin task could not be created: ${taskInsertError.message}`);
-          } else {
-            await notifyUsers(adminIds, item.id, 'New content submitted for admin review', `${item.title} is waiting for your quality check.`, 'admin_review');
-            setNotice('Submitted for review. An admin review task and notification have been sent.');
-          }
+          if (taskInsertError) failures.push(`Admin task failed: ${taskInsertError.message}`);
+
+          const notificationError = await notifyUsers(
+            adminIds,
+            item.id,
+            'New content submitted for admin review',
+            `${item.title} is waiting for your quality check.`,
+            'admin_review'
+          );
+          if (notificationError) failures.push(`Admin notification failed: ${notificationError.message}`);
         }
+
         await load();
+        if (failures.length) {
+          setError(`Item moved to Review, but the admin handoff was incomplete. ${failures.join(' | ')}`);
+        } else {
+          setNotice('Submitted for review. The Admin task and notification were both created.');
+        }
       }
     }
   }
