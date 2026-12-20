@@ -158,3 +158,44 @@ where c.stage = 'Review'
       and n.notification_type = 'admin_review'
   );
 
+
+
+-- Allow client review decisions to move the workflow stage only as part
+-- of the matching approval action. All other content fields remain protected.
+create or replace function public.guard_client_content_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $function$
+begin
+  if public.current_role() = 'client' then
+    if new.title is distinct from old.title
+      or new.content_type is distinct from old.content_type
+      or new.platform is distinct from old.platform
+      or new.priority is distinct from old.priority
+      or new.due_date is distinct from old.due_date
+      or new.scheduled_for is distinct from old.scheduled_for
+      or new.posted_at is distinct from old.posted_at
+      or new.live_url is distinct from old.live_url
+      or new.reference_url is distinct from old.reference_url
+      or new.brief is distinct from old.brief
+      or new.assigned_to is distinct from old.assigned_to
+      or new.code is distinct from old.code then
+      raise exception 'Clients may only update approval and feedback fields';
+    end if;
+
+    if new.stage is distinct from old.stage and not (
+      new.approval is distinct from old.approval
+      and (
+        (new.approval = 'Approved' and new.stage = 'Completed')
+        or (new.approval = 'Changes Requested' and new.stage = 'Editing')
+        or (new.approval = 'Rejected' and new.stage = 'Editing')
+      )
+    ) then
+      raise exception 'Clients may only change the workflow stage through a valid review decision';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
