@@ -120,3 +120,41 @@ create trigger designer_review_handoff
 after update of stage on public.content_items
 for each row
 execute function public.handle_designer_review_handoff();
+
+-- Backfill items already sitting in Review, without duplicating existing handoff records.
+insert into public.portal_tasks
+  (assigned_to, created_by, content_id, title, description, task_type, status, due_date)
+select p.id, null, c.id,
+       'Admin check: ' || c.title,
+       'Designer submitted this item. Check quality before notifying the client.',
+       'admin_review', 'open', c.due_date
+from public.content_items c
+cross join public.profiles p
+where c.stage = 'Review'
+  and c.client_notified_at is null
+  and lower(coalesce(p.role, '')) = 'admin'
+  and not exists (
+    select 1 from public.portal_tasks t
+    where t.assigned_to = p.id
+      and t.content_id = c.id
+      and t.task_type = 'admin_review'
+  );
+
+insert into public.portal_notifications
+  (user_id, content_id, title, message, notification_type, created_by)
+select p.id, c.id,
+       'New content submitted for admin review',
+       c.title || ' is waiting for your quality check.',
+       'admin_review', null
+from public.content_items c
+cross join public.profiles p
+where c.stage = 'Review'
+  and c.client_notified_at is null
+  and lower(coalesce(p.role, '')) = 'admin'
+  and not exists (
+    select 1 from public.portal_notifications n
+    where n.user_id = p.id
+      and n.content_id = c.id
+      and n.notification_type = 'admin_review'
+  );
+
