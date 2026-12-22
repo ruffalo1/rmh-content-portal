@@ -341,3 +341,12 @@ nav button { position:relative; }
 .drag-trash-zone { position:fixed; right:28px; bottom:25px; z-index:25; display:flex; align-items:center; gap:10px; min-width:210px; justify-content:center; padding:17px 22px; border:2px dashed #c97970; border-radius:16px; background:#fff4f1; color:#a34a45; box-shadow:0 12px 32px rgba(33,38,52,.18); font-size:12px; font-weight:800; transition:all .15s ease; }
 .drag-trash-zone.drag-over { transform:scale(1.06); border-style:solid; background:#f8ded9; box-shadow:0 16px 38px rgba(163,74,69,.2); }
 @media(max-width:700px) { .board-toolbar-actions { align-items:flex-end; flex-direction:column; gap:7px; }.archive-card { align-items:flex-start; flex-direction:column; }.drag-trash-zone { right:14px; bottom:14px; min-width:0; padding:14px 17px; } }
+
+
+/* Admin-only content editing */
+.detail-heading-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.detail-fields>label{display:flex;flex-direction:column;gap:7px;min-width:0;padding:12px;border:1px solid var(--line,#e8e2d9);border-radius:14px;background:rgba(255,255,255,.62)}
+.detail-fields>label input,.detail-fields>label select{width:100%;min-width:0;border:1px solid var(--line,#e8e2d9);border-radius:9px;padding:10px;background:#fff;color:inherit;font:inherit}
+.admin-brief-editor{width:100%;min-height:150px;resize:vertical;border:1px solid var(--line,#e8e2d9);border-radius:12px;padding:13px;background:rgba(255,255,255,.8);color:inherit;font:inherit;line-height:1.55}
+.detail-section .save-details{margin-top:12px}
+@media(max-width:640px){.detail-heading-actions{width:100%;justify-content:space-between}.detail-heading-actions .secondary{flex:1;justify-content:center}}
