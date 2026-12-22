@@ -44,6 +44,12 @@ function App() {
   const [editBoardMonth, setEditBoardMonth] = useState('2026-12');
   const [editDriveUrl, setEditDriveUrl] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editBrief, setEditBrief] = useState('');
+  const [editContentType, setEditContentType] = useState('Reel');
+  const [editPlatform, setEditPlatform] = useState('Instagram');
+  const [editPriority, setEditPriority] = useState('Medium');
   const [form, setForm] = useState({
     title: '', content_type: 'Reel', platform: 'Instagram', priority: 'Medium',
     stage: 'Idea', due_date: '', board_month: '2026-12', drive_url: '', brief: ''
@@ -132,6 +138,12 @@ function App() {
     setEditBoardMonth(selected.board_month || '2026-12');
     setEditDriveUrl(selected.drive_url || '');
     setEditDueDate(selected.due_date || '');
+    setEditTitle(selected.title || '');
+    setEditBrief(selected.brief || '');
+    setEditContentType(selected.content_type || 'Reel');
+    setEditPlatform(selected.platform || 'Instagram');
+    setEditPriority(selected.priority || 'Medium');
+    setEditingDetails(false);
   }, [selected]);
 
   async function signIn(event) {
@@ -266,12 +278,15 @@ function App() {
   async function saveItemDetails() {
     if (!selected) return;
     setError('');
-    const updates = { board_month: editBoardMonth, drive_url: editDriveUrl.trim() || null, due_date: editDueDate || null };
+    const updates = role === 'admin'
+      ? { title: editTitle.trim(), brief: editBrief, content_type: editContentType, platform: editPlatform, priority: editPriority, board_month: editBoardMonth, drive_url: editDriveUrl.trim() || null, due_date: editDueDate || null }
+      : { board_month: editBoardMonth, drive_url: editDriveUrl.trim() || null, due_date: editDueDate || null };
+    if (role === 'admin' && !updates.title) { setError('Content title cannot be empty.'); return; }
     const { error: updateError } = await supabase.from('content_items').update(updates).eq('id', selected.id);
     if (updateError) { setError(updateError.message); return; }
     const updated = { ...selected, ...updates };
     setSelected(updated); setItems(current => current.map(item => item.id === selected.id ? updated : item));
-    setSelectedMonth(editBoardMonth); setNotice('Content details saved.');
+    setSelectedMonth(editBoardMonth); setEditingDetails(false); setNotice('Content details saved.');
   }
 
   async function decide(item, approval) {
@@ -377,10 +392,10 @@ function App() {
         <div className="toolbar"><div className="search"><Search size={16} /><input placeholder="Search content..." value={query} onChange={e => setQuery(e.target.value)} /></div><div className="board-toolbar-actions"><span>{archiveView ? archivedMonthItems.length : visibleItems.length} items shown</span>{role === 'admin' && <button className={`archive-toggle ${archiveView ? 'active' : ''}`} onClick={() => { setArchiveView(v => !v); setSelected(null); }}><Archive size={15}/>{archiveView ? 'Back to board' : `Archive${archivedItems.length ? ` (${archivedItems.length})` : ''}`}</button>}</div></div>
       </>}
 
-      {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div>
-        <div className="detail-grid"><div className="detail-main panel"><h2>Content details</h2><div className="detail-fields"><div><small>Board month</small><b>{monthLabel(selected.board_month || '2026-12')}</b></div><div><small>Content type</small><b>{selected.content_type}</b></div><div><small>Platform</small><b>{selected.platform}</b></div><div><small>Priority</small><b>{selected.priority}</b></div><div><small>Due date</small><b>{selected.due_date || 'Not set'}</b></div><div><small>Approval</small><b>{selected.approval || 'Pending'}</b></div></div>
-          <div className="detail-section"><h3>Board month, due date & Drive link</h3>{role !== 'client' ? <div className="detail-edit-grid"><label>Board month<input type="month" value={editBoardMonth} onChange={e => setEditBoardMonth(e.target.value)} /></label><label>Due date<input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} /></label><label className="wide-field">Google Drive URL<input type="url" placeholder="Paste Google Drive file or folder link" value={editDriveUrl} onChange={e => setEditDriveUrl(e.target.value)} /></label><button className="primary save-details" onClick={saveItemDetails}>Save details</button></div> : <>{selected.drive_url ? <a href={selected.drive_url} target="_blank" rel="noreferrer">Open Google Drive <ExternalLink size={14} /></a> : <p className="muted">No Drive link added yet.</p>}</>}</div>
-          {role !== 'client' && <div className="detail-section"><h3>Internal Brief / Notes</h3><p>{selected.brief || 'No brief provided.'}</p></div>}{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
+      {loading ? <div className="panel">Loading your content...</div> : selected ? <section className="detail-page"><button className="back-button" onClick={() => setSelected(null)}><ArrowLeft size={17} /> Back to board</button><div className="detail-heading"><div><p className="eyebrow">{selected.content_type} {selected.code ? `/ ${selected.code}` : ''}</p><h1>{selected.title}</h1></div><div className="detail-heading-actions">{role === 'admin' && !selected.archived_at && <button className="secondary" onClick={() => setEditingDetails(value => !value)}><PencilRuler size={15}/>{editingDetails ? 'Cancel editing' : 'Edit content'}</button>}<span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span></div></div>
+        <div className="detail-grid"><div className="detail-main panel"><h2>Content details</h2><div className="detail-fields">{editingDetails && role === 'admin' ? <><label>Content heading<input value={editTitle} onChange={e => setEditTitle(e.target.value)} /></label><label>Content type<select value={editContentType} onChange={e => setEditContentType(e.target.value)}>{['Reel', 'Static Post', 'Carousel', 'Story', 'Ad', 'Long-form Video'].map(value => <option key={value}>{value}</option>)}</select></label><label>Platform<select value={editPlatform} onChange={e => setEditPlatform(e.target.value)}>{['Instagram', 'Facebook', 'Pinterest', 'TikTok', 'YouTube', 'Multiple'].map(value => <option key={value}>{value}</option>)}</select></label><label>Priority<select value={editPriority} onChange={e => setEditPriority(e.target.value)}>{['High', 'Medium', 'Low'].map(value => <option key={value}>{value}</option>)}</select></label></> : <><div><small>Board month</small><b>{monthLabel(selected.board_month || '2026-12')}</b></div><div><small>Content type</small><b>{selected.content_type}</b></div><div><small>Platform</small><b>{selected.platform}</b></div><div><small>Priority</small><b>{selected.priority}</b></div><div><small>Due date</small><b>{selected.due_date || 'Not set'}</b></div><div><small>Approval</small><b>{selected.approval || 'Pending'}</b></div></>}</div>
+          <div className="detail-section"><h3>Board month, due date & Drive link</h3>{role === 'admin' ? <div className="detail-edit-grid"><label>Board month<input type="month" value={editBoardMonth} onChange={e => setEditBoardMonth(e.target.value)} /></label><label>Due date<input type="date" value={editDueDate} onChange={e => setEditDueDate(e.target.value)} /></label><label className="wide-field">Google Drive URL<input type="url" placeholder="Paste Google Drive file or folder link" value={editDriveUrl} onChange={e => setEditDriveUrl(e.target.value)} /></label><button className="primary save-details" onClick={saveItemDetails}>Save details</button></div> : <>{selected.drive_url ? <a href={selected.drive_url} target="_blank" rel="noreferrer">Open Google Drive <ExternalLink size={14} /></a> : <p className="muted">No Drive link added yet.</p>}</>}</div>
+          {role !== 'client' && <div className="detail-section"><h3>Internal Brief / Notes</h3>{role === 'admin' && editingDetails ? <textarea className="admin-brief-editor" value={editBrief} onChange={e => setEditBrief(e.target.value)} placeholder="Add more notes, instructions, or context..." /> : <p>{selected.brief || 'No brief provided.'}</p>}{role === 'admin' && editingDetails && <button className="primary save-details" onClick={saveItemDetails}>Save all changes</button>}</div>}{selected.reference_url && <div className="detail-section"><h3>Reference</h3><a href={selected.reference_url} target="_blank" rel="noreferrer">Open reference <ExternalLink size={14} /></a></div>}{selected.client_feedback && <div className="detail-section"><h3>Client feedback</h3><p>{selected.client_feedback}</p></div>}</div>
           <div className="detail-side panel"><h2>Workflow</h2><span className={`status-pill stage-${selected.stage.toLowerCase()}`}>{selected.stage}</span>{role !== 'client' && <label>Move to stage<select value={selected.stage} onChange={e => updateStage(selected, e.target.value)}>{stages.map(stage => <option key={stage}>{stage}</option>)}</select></label>}<p className="muted">Approval status</p><span className={`approval ${(selected.approval || '').toLowerCase().replaceAll(' ', '-')}`}>{selected.approval || 'Pending'}</span>
             {role === 'admin' && selected.stage === 'Review' && <div className="admin-notify-box"><b>{selected.client_notified_at ? 'Client has been notified' : 'Admin quality check'}</b><p>{selected.client_notified_at ? 'This item is already available in the client task center.' : 'Check the content first. Notify Client will create a review task and send an in-portal notification.'}</p>{!selected.client_notified_at && <button className="primary" onClick={() => notifyClient(selected)}><Bell size={15}/> Notify Client</button>}</div>}
             {role === 'admin' && <div className="admin-content-actions">{selected.archived_at ? <><p>This item is archived and hidden from the active board.</p><button className="primary" onClick={() => restoreItem(selected)}><RotateCcw size={15}/> Restore to board</button><button className="danger" onClick={() => permanentlyDeleteItem(selected)}><Trash2 size={15}/> Delete permanently</button></> : <button className="archive-button" onClick={() => archiveItem(selected)}><Archive size={15}/> Move to Archive</button>}</div>}
